@@ -146,10 +146,10 @@ export async function upsertImportedMeasurement(db: SQLiteDatabase, m: Measureme
   await upsertMeasurement(db, m);
 }
 
-export async function listMeasurements(db: SQLiteDatabase, kind?: string): Promise<Measurement[]> {
+export async function listMeasurements(db: SQLiteDatabase, kind?: string, limit = -1): Promise<Measurement[]> {
   const rows = kind
-    ? await db.getAllAsync<MeasurementRow>('SELECT * FROM measurements WHERE kind = ? ORDER BY date DESC', kind)
-    : await db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date DESC');
+    ? await db.getAllAsync<MeasurementRow>('SELECT * FROM measurements WHERE kind = ? ORDER BY date DESC LIMIT ?', kind, limit)
+    : await db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date DESC LIMIT ?', limit);
   return rows.map(toMeasurement);
 }
 

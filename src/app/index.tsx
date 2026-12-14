@@ -28,6 +28,7 @@ export default function LogScreen() {
   const [latestVo2, setLatestVo2] = useState<Measurement | null>(null);
   const [lastNight, setLastNight] = useState<SleepNight | null>(null);
   const [golf, setGolf] = useState<GolfRound[]>([]);
+  const [steps, setSteps] = useState<Measurement[]>([]);
 
   const [type, setType] = useState('gym');
   const [minutes, setMinutes] = useState('');
@@ -42,6 +43,7 @@ export default function LogScreen() {
     setLatestVo2((await listMeasurements(db, 'vo2max'))[0] ?? null);
     setLastNight((await listSleep(db, 1))[0] ?? null);
     setGolf(await listGolfRounds(db, 5));
+    setSteps(await listMeasurements(db, 'steps', 7));
   }, [db]);
 
   const autoSync = useCallback(async () => {
@@ -82,13 +84,21 @@ export default function LogScreen() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-      {(lastNight || latestRhr || latestVo2) && (
+      {(lastNight || latestRhr || latestVo2 || steps.length > 0) && (
         <View style={s.card}>
           <Text style={s.h2}>Latest</Text>
           {lastNight && (
             <Text style={s.text}>
               Sleep {lastNight.date}: {hm(lastNight.asleepMin)}
               {lastNight.deepMin != null ? `  (deep ${hm(lastNight.deepMin)}, REM ${hm(lastNight.remMin)})` : ''}
+            </Text>
+          )}
+          {steps.length > 0 && (
+            <Text style={s.text}>
+              Steps {steps[0].date}: {steps[0].value.toLocaleString()}
+              {steps.length > 1
+                ? `  (7-day avg ${Math.round(steps.reduce((t, m) => t + m.value, 0) / steps.length).toLocaleString()})`
+                : ''}
             </Text>
           )}
           {latestRhr && <Text style={s.text}>Resting HR: {latestRhr.value} bpm ({latestRhr.date})</Text>}
