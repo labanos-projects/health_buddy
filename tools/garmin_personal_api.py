@@ -153,6 +153,17 @@ def first(x):
     return x
 
 
+def steps_value(x):
+    """movement.steps is an object; take its count whatever the field is called (value/total/count/...)."""
+    if isinstance(x, dict):
+        for k in ("value", "total", "count", "totalSteps", "steps"):
+            if num(x.get(k)) is not None:
+                return x[k]
+        nums = [v for k, v in x.items() if num(v) is not None and "goal" not in k.lower()]
+        return nums[0] if nums else None
+    return num(x)
+
+
 def num(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
@@ -185,6 +196,8 @@ def main():
             print(f"\n== {name}: top level {type(resp).__name__}"
                   + (f" with keys {sorted(resp)[:20]}" if isinstance(resp, dict) else f" of {len(resp)}" if isinstance(resp, list) else ""))
             print(json.dumps(shape(first(resp)), indent=1)[:2500])
+        ds = first(probes["dailysummaries"]) or {}
+        print("\n== movement.steps fields:", json.dumps(shape((ds.get("movement") or {}).get("steps"))))
         # Also how far back activities go, without fetching them all.
         oldest = get("/activitylist-service/activities/search/activities", start=0, limit=1, sortOrder="asc")
         o = first(oldest)
@@ -237,8 +250,7 @@ def main():
         rows = resp if isinstance(resp, list) else (resp or {}).get("data") or (resp or {}).get("dailySummaries") or []
         for d in rows:
             date = d.get("calendarDate")
-            steps = ((d.get("movement") or {}).get("steps") or {})
-            put("steps", date, num(steps.get("value")) if isinstance(steps, dict) else num(steps), "steps")
+            put("steps", date, steps_value((d.get("movement") or {}).get("steps")), "steps")
             put("resting_hr", date, num((d.get("heartRate") or {}).get("restingValue")), "bpm")
     print(f"daily values: {len(measurements)}")
 
