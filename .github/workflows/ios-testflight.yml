@@ -64,8 +64,9 @@ jobs:
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          xcodebuild -version
-          xcodebuild -version | grep -q '^Xcode 26' || { echo "::error::No Xcode 26 on this runner — use macos-26"; exit 1; }
+          V=$(xcodebuild -version)
+          echo "$V"
+          case "$V" in "Xcode 26"*) ;; *) echo "::error::No Xcode 26 on this runner — use macos-26"; exit 1;; esac
 
       - uses: actions/setup-node@v4
         with:
