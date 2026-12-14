@@ -10,7 +10,7 @@ Built step by step. Each step leaves a usable app; later steps build on earlier 
 | 2c | **Garmin Personal API (Peter's own data)**: `tools/garmin_personal_api.py` runs on a Mac, reads the key from the Keychain, pulls activities, sleep, steps, resting HR, weight, VO2max and writes a Health Buddy import file to iCloud Drive. Golf isn't in the Personal API (export only) | ✅ script; first run pending |
 | 3 | **Export / import / delete**: one open JSON file via the share sheet, merge-on-import, delete everything | ✅ First version in place |
 | 4 | **Private cloud backup**: daily automatic (opt-in) backup of the open JSON export to the user's own iCloud Drive (`react-native-cloud-storage`, Documents scope, visible in Files), newest 3 kept, restore merges. Real multi-device sync later | ✅ 0.4.0 |
-| 5 | **The buddy**: (a) Trends for sleep and steps: 30 days / 12 months / all years, own long-term average as reference, best year, last 30 days vs last year ✅ 0.5.0; (b) goals that track themselves from data; (c) weekly check-in | 🚧 |
+| 5 | **The buddy**: (a) Trends for sleep and steps: 30 days / 12 months / all years, own long-term average as reference, best year, last 30 days vs last year ✅ 0.5.0; (b) goals that track themselves: sleep / steps (weekly average) and activity days per week (days, not activities; golf also counts scorecard rounds), target suggested from the last 8 weeks, this week's meter + last 8 weeks hit/miss ✅ 0.6.0; (c) weekly check-in | 🚧 |
 | 6 | **MCP (opt-in)**: a thin pass-through server that reads from the user's own cloud on demand and never stores data. Clear consent and an easy disconnect | ⏳ |
 | 7 | **Android**: Health Connect import + Google Drive app folder (`drive.appdata`, a non-sensitive scope) | ⏳ |
 

@@ -1,0 +1,141 @@
+/**
+ * Weekly progress for goals that track themselves, computed from data already in the app.
+ * Weeks run Monday–Sunday (local dates).
+ *
+ * - sleep:    average minutes asleep per night with data
+ * - steps:    average steps per day with data (today is left out: the day isn't over)
+ * - activity: number of DAYS with at least one activity of the type. Days, not activities, because a
+ *             single gym visit often shows up as several activities (e.g. HIIT + elliptical + bike).
+ */
+import type { SQLiteDatabase } from 'expo-sqlite';
+import type { Goal, GoalMetric } from '../data/schema';
+
+export interface WeekValue {
+  week: string; // Monday, YYYY-MM-DD
+  value: number; // sleep: minutes; steps: steps/day; activity: days
+  n: number; // days with data
+  hit: boolean;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Monday of the week containing `d`. */
+export function mondayOf(d = new Date()): string {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dow = (x.getDay() + 6) % 7; // 0 = Monday
+  x.setDate(x.getDate() - dow);
+  return iso(x);
+}
+
+function addDays(dateIso: string, n: number) {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  return iso(new Date(y, m - 1, d + n));
+}
+
+/** Rows (date, value) for a metric. SQLite: date(d,'weekday 0','-6 days') = Monday of d's week. */
+function source(metric: GoalMetric, today: string) {
+  switch (metric) {
+    case 'sleep':
+      return { sql: 'SELECT date AS d, asleep_min AS v FROM sleep_nights WHERE asleep_min > 0', params: [] as string[] };
+    case 'steps':
+      return { sql: "SELECT date AS d, value AS v FROM measurements WHERE kind = 'steps' AND value > 0 AND date < ?", params: [today] };
+    case 'activity':
+      // Golf also counts scorecard rounds (golf isn't always logged as an activity).
+      return {
+        sql: `SELECT DISTINCT d, 1 AS v FROM (
+                SELECT date AS d FROM activities WHERE type = ?1
+                UNION SELECT date AS d FROM golf_rounds WHERE ?1 = 'golf')`,
+        params: [] as string[],
+      };
+  }
+}
+
+/**
+ * The last `weeks` weeks including the current one (oldest first). Weeks without data are included
+ * with value 0 for activity goals (0 days is a real result) and left out for sleep/steps (no data ≠ 0 hours).
+ */
+export async function weekly(db: SQLiteDatabase, goal: Pick<Goal, 'metric' | 'target' | 'activityType'>, weeks = 8): Promise<WeekValue[]> {
+  if (!goal.metric || goal.target == null) return [];
+  const today = iso(new Date());
+  const first = addDays(mondayOf(), -7 * (weeks - 1));
+  const src = source(goal.metric, today);
+  const params = goal.metric === 'activity' ? [goal.activityType ?? '', first] : [...src.params, first];
+  const agg = goal.metric === 'activity' ? 'SUM(t.v)' : 'AVG(t.v)';
+
+  const rows = await db.getAllAsync<{ week: string; value: number; n: number }>(
+    `SELECT date(t.d, 'weekday 0', '-6 days') AS week, ${agg} AS value, COUNT(*) AS n
+     FROM (${src.sql}) AS t WHERE t.d >= ? GROUP BY week ORDER BY week`,
+    ...params,
+  );
+  const byWeek = new Map(rows.map((r) => [r.week, r]));
+
+  const out: WeekValue[] = [];
+  for (let i = 0; i < weeks; i++) {
+    const week = addDays(first, 7 * i);
+    const r = byWeek.get(week);
+    if (!r && goal.metric !== 'activity') continue;
+    const value = r?.value ?? 0;
+    out.push({ week, value, n: r?.n ?? 0, hit: value >= goal.target });
+  }
+  return out;
+}
+
+export interface Suggestion {
+  /** Average over the last 8 full weeks (minutes / steps / days per week) */
+  baseline: number | null;
+  target: number;
+}
+
+/** A realistic next step from the last 8 full weeks: a little better than what you've been doing. */
+export async function suggestTarget(db: SQLiteDatabase, metric: GoalMetric, activityType?: string): Promise<Suggestion> {
+  const thisMonday = mondayOf();
+  const from = addDays(thisMonday, -56);
+  const today = iso(new Date());
+  const src = source(metric, today);
+
+  let baseline: number | null = null;
+  if (metric === 'activity') {
+    const r = await db.getFirstAsync<{ days: number }>(
+      `SELECT COUNT(*) AS days FROM (${src.sql}) AS t WHERE t.d >= ? AND t.d < ?`,
+      activityType ?? '', from, thisMonday,
+    );
+    baseline = (r?.days ?? 0) / 8;
+  } else {
+    const r = await db.getFirstAsync<{ a: number | null; n: number }>(
+      `SELECT AVG(t.v) AS a, COUNT(*) AS n FROM (${src.sql}) AS t WHERE t.d >= ? AND t.d < ?`,
+      ...src.params, from, thisMonday,
+    );
+    baseline = r && r.n > 0 ? r.a : null;
+  }
+
+  const defaults: Record<GoalMetric, number> = { sleep: 7 * 60 + 30, steps: 8000, activity: 2 };
+  if (baseline == null) return { baseline, target: defaults[metric] };
+
+  switch (metric) {
+    case 'sleep': // +10 min, rounded to 5 min
+      return { baseline, target: Math.round((baseline + 10) / 5) * 5 };
+    case 'steps': // +500, rounded to 250
+      return { baseline, target: Math.round((baseline + 500) / 250) * 250 };
+    case 'activity': // one more day than you usually manage, at most 7
+      return { baseline, target: Math.min(7, Math.max(1, Math.floor(baseline + 1e-9) + 1)) };
+  }
+}
+
+export function formatGoalValue(metric: GoalMetric, v: number): string {
+  if (metric === 'sleep') {
+    const m = Math.round(v);
+    return `${Math.floor(m / 60)}:${pad(m % 60)}`;
+  }
+  if (metric === 'steps') return Math.round(v).toLocaleString('en-US');
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+export function describeGoal(g: Pick<Goal, 'metric' | 'target' | 'activityType'>): string {
+  if (!g.metric || g.target == null) return '';
+  switch (g.metric) {
+    case 'sleep': return `${formatGoalValue('sleep', g.target)} asleep per night (weekly average)`;
+    case 'steps': return `${formatGoalValue('steps', g.target)} steps per day (weekly average)`;
+    case 'activity': return `${g.activityType} on ${g.target} ${g.target === 1 ? 'day' : 'days'} a week`;
+  }
+}

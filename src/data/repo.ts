@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
-import type { Activity, AllData, Goal, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
+import type { Activity, AllData, Goal, GoalMetric, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
 
 const now = () => new Date().toISOString();
 
@@ -24,6 +24,7 @@ type MeasurementRow = {
 type GoalRow = {
   id: string; created_at: string; updated_at: string; source: Source;
   title: string; why: string | null; target_date: string | null; status: GoalStatus;
+  metric: GoalMetric | null; target: number | null; activity_type: string | null;
 };
 
 const toActivity = (r: ActivityRow): Activity => ({
@@ -38,6 +39,7 @@ const toMeasurement = (r: MeasurementRow): Measurement => ({
 const toGoal = (r: GoalRow): Goal => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
   title: r.title, why: r.why, targetDate: r.target_date, status: r.status,
+  metric: r.metric, target: r.target, activityType: r.activity_type,
 });
 
 // ---------- activities ----------
@@ -157,12 +159,16 @@ export async function listMeasurements(db: SQLiteDatabase, kind?: string, limit 
 
 export async function addGoal(
   db: SQLiteDatabase,
-  g: { title: string; why?: string | null; targetDate?: string | null },
+  g: {
+    title: string; why?: string | null; targetDate?: string | null;
+    metric?: GoalMetric | null; target?: number | null; activityType?: string | null;
+  },
 ): Promise<Goal> {
   const ts = now();
   const row: Goal = {
     id: randomUUID(), createdAt: ts, updatedAt: ts, source: 'manual',
     title: g.title.trim(), why: g.why?.trim() || null, targetDate: g.targetDate || null, status: 'active',
+    metric: g.metric ?? null, target: g.target ?? null, activityType: g.activityType ?? null,
   };
   await upsertGoal(db, row);
   return row;
@@ -171,9 +177,10 @@ export async function addGoal(
 export async function upsertGoal(db: SQLiteDatabase, g: Goal) {
   await db.runAsync(
     `INSERT OR REPLACE INTO goals
-     (id, created_at, updated_at, source, title, why, target_date, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, created_at, updated_at, source, title, why, target_date, status, metric, target, activity_type)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     g.id, g.createdAt, g.updatedAt, g.source, g.title, g.why, g.targetDate, g.status,
+    g.metric ?? null, g.target ?? null, g.activityType ?? null,
   );
 }
 
@@ -296,4 +303,19 @@ export async function counts(db: SQLiteDatabase) {
             (SELECT COUNT(*) FROM golf_rounds) AS r`,
   );
   return { activities: r?.a ?? 0, measurements: r?.m ?? 0, goals: r?.g ?? 0, sleep: r?.s ?? 0, golf: r?.r ?? 0 };
+}
+
+/** Change a goal's target (e.g. after a few good weeks). */
+export async function setGoalTarget(db: SQLiteDatabase, id: string, target: number) {
+  await db.runAsync('UPDATE goals SET target = ?, updated_at = ? WHERE id = ?', target, now(), id);
+}
+
+/** Activity types the user actually does, most frequent in the last year first. */
+export async function frequentActivityTypes(db: SQLiteDatabase, limit = 8): Promise<string[]> {
+  const d = new Date(); d.setFullYear(d.getFullYear() - 1);
+  const rows = await db.getAllAsync<{ type: string }>(
+    `SELECT type, COUNT(*) AS n FROM activities WHERE date >= ? GROUP BY type ORDER BY n DESC LIMIT ?`,
+    d.toISOString().slice(0, 10), limit,
+  );
+  return rows.map((r) => r.type);
 }

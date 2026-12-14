@@ -59,11 +59,22 @@ export interface SleepNight extends BaseRow {
 
 export type GoalStatus = 'active' | 'done' | 'dropped';
 
+/**
+ * What a goal tracks automatically. null = a free-text goal (no tracking).
+ * - sleep:    average minutes asleep per night in a week >= target
+ * - steps:    average steps per day in a week >= target
+ * - activity: number of activities of `activityType` in a week >= target
+ */
+export type GoalMetric = 'sleep' | 'steps' | 'activity';
+
 export interface Goal extends BaseRow {
   title: string;
   why: string | null;
   targetDate: string | null;
   status: GoalStatus;
+  metric?: GoalMetric | null;
+  target?: number | null;
+  activityType?: string | null;
 }
 
 /** A round of golf from a scorecard (Garmin Golf). */
@@ -183,6 +194,12 @@ export const MIGRATIONS: string[] = [
 
   -- Re-read Apple Health once (2 years) so existing workouts get their start time.
   DELETE FROM meta WHERE key = 'appleHealth.lastSync';
+  `,
+  // 4: goals that track themselves
+  `
+  ALTER TABLE goals ADD COLUMN metric TEXT;
+  ALTER TABLE goals ADD COLUMN target REAL;
+  ALTER TABLE goals ADD COLUMN activity_type TEXT;
   `,
 ];
 

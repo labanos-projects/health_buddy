@@ -1,63 +1,234 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { addGoal, listGoals, setGoalStatus } from '../data/repo';
-import type { Goal } from '../data/schema';
+import { addGoal, frequentActivityTypes, listGoals, setGoalStatus, setGoalTarget } from '../data/repo';
+import type { Goal, GoalMetric } from '../data/schema';
+import { describeGoal, formatGoalValue, mondayOf, suggestTarget, weekly, type Suggestion, type WeekValue } from '../goals/progress';
+import { CHART } from '../ui/BarChart';
 import { colors, s } from '../ui/theme';
+
+type Kind = GoalMetric | 'other';
+const KINDS: { key: Kind; label: string }[] = [
+  { key: 'sleep', label: 'Sleep' },
+  { key: 'steps', label: 'Steps' },
+  { key: 'activity', label: 'Activity' },
+  { key: 'other', label: 'Other' },
+];
+/** Step size of the − / + buttons */
+const STEP: Record<GoalMetric, number> = { sleep: 5, steps: 250, activity: 1 };
+const MIN: Record<GoalMetric, number> = { sleep: 5 * 60, steps: 1000, activity: 1 };
+const MAX: Record<GoalMetric, number> = { sleep: 10 * 60, steps: 30000, activity: 7 };
+const clamp = (m: GoalMetric, v: number) => Math.min(MAX[m], Math.max(MIN[m], v));
+
+function Stepper({ metric, value, onChange }: { metric: GoalMetric; value: number; onChange: (v: number) => void }) {
+  const btn = (label: string, delta: number) => (
+    <Pressable onPress={() => onChange(clamp(metric, value + delta))} style={[s.buttonOutline, { paddingVertical: 6, minWidth: 44 }]}
+      accessibilityLabel={delta > 0 ? 'Increase target' : 'Decrease target'}>
+      <Text style={s.buttonOutlineText}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={[s.row, { gap: 12 }]}>
+      {btn('−', -STEP[metric])}
+      <Text style={{ fontSize: 20, fontWeight: '600', color: colors.text, minWidth: 70, textAlign: 'center' }}>
+        {formatGoalValue(metric, value)}
+      </Text>
+      {btn('+', STEP[metric])}
+    </View>
+  );
+}
+
+/** Meter: fill in the series green, track a lighter step of the same green. */
+function Meter({ fraction }: { fraction: number }) {
+  return (
+    <View style={{ height: 8, borderRadius: 4, backgroundColor: '#D3E8DC', overflow: 'hidden' }}>
+      <View style={{ width: `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`, height: 8, borderRadius: 4, backgroundColor: CHART.mark }} />
+    </View>
+  );
+}
+
+/** Past weeks as hit (✓) or missed (–). Symbol + fill, never colour alone. */
+function WeekDots({ weeks }: { weeks: WeekValue[] }) {
+  return (
+    <View style={[s.row, { gap: 4 }]}>
+      {weeks.map((w) => (
+        <View key={w.week} style={{
+          width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: w.hit ? CHART.mark : 'transparent', borderWidth: w.hit ? 0 : 1, borderColor: colors.border,
+        }}>
+          <Text style={{ fontSize: 12, color: w.hit ? '#fff' : colors.muted }}>{w.hit ? '✓' : '–'}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => void }) {
+  const db = useSQLiteContext();
+  const [weeks, setWeeks] = useState<WeekValue[]>([]);
+  const tracked = goal.metric != null && goal.target != null;
+
+  useEffect(() => {
+    if (tracked) weekly(db, goal, 9).then(setWeeks);
+  }, [db, goal, tracked]);
+
+  const thisWeek = mondayOf();
+  const current = weeks.find((w) => w.week === thisWeek);
+  const past = weeks.filter((w) => w.week !== thisWeek).slice(-8);
+  const hits = past.filter((w) => w.hit).length;
+  const m = goal.metric as GoalMetric;
+
+  return (
+    <View style={[s.card, goal.status !== 'active' && { opacity: 0.55 }]}>
+      <Text style={s.h2}>{goal.title}</Text>
+      {goal.why ? <Text style={s.muted}>{goal.why}</Text> : null}
+
+      {tracked && goal.status === 'active' && (
+        <>
+          <Text style={s.text}>
+            This week{m !== 'activity' ? ' so far' : ''}:{' '}
+            <Text style={{ fontWeight: '600' }}>
+              {current ? formatGoalValue(m, current.value) : m === 'activity' ? '0' : '–'}
+            </Text>
+            {m === 'activity' ? ` of ${goal.target} days` : `  (target ${formatGoalValue(m, goal.target!)})`}
+          </Text>
+          <Meter fraction={current ? current.value / goal.target! : 0} />
+          {past.length > 0 && (
+            <>
+              <WeekDots weeks={past} />
+              <Text style={s.muted}>Hit {hits} of the last {past.length} weeks</Text>
+            </>
+          )}
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={s.muted}>Target</Text>
+            <Stepper metric={m} value={goal.target!} onChange={async (v) => { await setGoalTarget(db, goal.id, v); onChanged(); }} />
+          </View>
+        </>
+      )}
+
+      <Text style={s.muted}>
+        {goal.status === 'active' ? '' : goal.status === 'done' ? 'Done ✓  ' : 'Dropped  '}
+        {goal.targetDate ? `Target date ${goal.targetDate}` : ''}
+      </Text>
+      {goal.status === 'active' ? (
+        <View style={s.row}>
+          <Pressable style={s.buttonOutline} onPress={async () => { await setGoalStatus(db, goal.id, 'done'); onChanged(); }}>
+            <Text style={s.buttonOutlineText}>Mark done</Text>
+          </Pressable>
+          <Pressable onPress={async () => { await setGoalStatus(db, goal.id, 'dropped'); onChanged(); }}>
+            <Text style={[s.muted, { color: colors.danger }]}>Drop</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable onPress={async () => { await setGoalStatus(db, goal.id, 'active'); onChanged(); }}>
+          <Text style={[s.muted, { color: colors.accent }]}>Reactivate</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function NewGoal({ onAdded }: { onAdded: () => void }) {
+  const db = useSQLiteContext();
+  const [kind, setKind] = useState<Kind>('sleep');
+  const [types, setTypes] = useState<string[]>([]);
+  const [activityType, setActivityType] = useState<string | null>(null);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  const [target, setTarget] = useState<number | null>(null);
+  const [title, setTitle] = useState('');
+  const [why, setWhy] = useState('');
+
+  useEffect(() => {
+    frequentActivityTypes(db).then((t) => { setTypes(t); setActivityType((a) => a ?? t[0] ?? 'gym'); });
+  }, [db]);
+
+  useEffect(() => {
+    if (kind === 'other' || (kind === 'activity' && !activityType)) { setSuggestion(null); return; }
+    suggestTarget(db, kind, activityType ?? undefined).then((sg) => { setSuggestion(sg); setTarget(sg.target); });
+  }, [db, kind, activityType]);
+
+  async function save() {
+    if (kind === 'other') {
+      if (!title.trim()) return;
+      await addGoal(db, { title, why });
+    } else {
+      if (target == null) return;
+      const g = { metric: kind, target, activityType: kind === 'activity' ? activityType : null };
+      const auto = describeGoal(g);
+      await addGoal(db, { ...g, title: auto.charAt(0).toUpperCase() + auto.slice(1), why });
+    }
+    setTitle(''); setWhy('');
+    onAdded();
+  }
+
+  const m = kind as GoalMetric;
+  return (
+    <View style={s.card}>
+      <Text style={s.h2}>New goal</Text>
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
+        {KINDS.map((k) => (
+          <Pressable key={k.key} onPress={() => setKind(k.key)} style={[s.chip, kind === k.key && s.chipActive]}>
+            <Text style={[s.text, kind === k.key && { color: '#fff' }]}>{k.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {kind === 'activity' && (
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          {types.map((t) => (
+            <Pressable key={t} onPress={() => setActivityType(t)} style={[s.chip, activityType === t && s.chipActive]}>
+              <Text style={[s.text, activityType === t && { color: '#fff' }]}>{t}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {kind !== 'other' && target != null && (
+        <>
+          <Text style={s.text}>
+            {kind === 'sleep' && 'Average sleep per night, each week'}
+            {kind === 'steps' && 'Average steps per day, each week'}
+            {kind === 'activity' && `Days with ${activityType} each week`}
+          </Text>
+          <Stepper metric={m} value={target} onChange={setTarget} />
+          {suggestion?.baseline != null && (
+            <Text style={s.muted}>
+              Last 8 weeks: {formatGoalValue(m, suggestion.baseline)}
+              {kind === 'activity' ? ' days a week' : kind === 'sleep' ? ' per night' : ' per day'}. Suggested:{' '}
+              {formatGoalValue(m, suggestion.target)}, a small step up.
+            </Text>
+          )}
+        </>
+      )}
+
+      {kind === 'other' && (
+        <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="e.g. Learn to swim crawl" />
+      )}
+      <TextInput style={s.input} value={why} onChangeText={setWhy} placeholder="Why does it matter? (optional)" />
+      <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Add goal</Text></Pressable>
+    </View>
+  );
+}
 
 export default function GoalsScreen() {
   const db = useSQLiteContext();
   const [goals, setGoals] = useState<Goal[]>([]);
-  const [title, setTitle] = useState('');
-  const [why, setWhy] = useState('');
-  const [targetDate, setTargetDate] = useState('');
-
+  const [adding, setAdding] = useState(false);
   const load = useCallback(async () => setGoals(await listGoals(db)), [db]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  async function save() {
-    if (!title.trim()) return;
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim()) ? targetDate.trim() : null;
-    await addGoal(db, { title, why, targetDate: date });
-    setTitle(''); setWhy(''); setTargetDate('');
-    load();
-  }
-
+  const active = goals.filter((g) => g.status === 'active');
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-      <View style={s.card}>
-        <Text style={s.h2}>New goal</Text>
-        <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="e.g. Gym twice a week until summer" />
-        <TextInput style={s.input} value={why} onChangeText={setWhy} placeholder="Why does it matter? (optional)" />
-        <TextInput style={s.input} value={targetDate} onChangeText={setTargetDate} placeholder="Target date YYYY-MM-DD (optional)" autoCapitalize="none" />
-        <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Add goal</Text></Pressable>
-      </View>
-
-      {goals.map((g) => (
-        <View key={g.id} style={[s.card, g.status !== 'active' && { opacity: 0.55 }]}>
-          <Text style={s.h2}>{g.title}</Text>
-          {g.why ? <Text style={s.text}>{g.why}</Text> : null}
-          <Text style={s.muted}>
-            {g.status === 'active' ? 'Active' : g.status === 'done' ? 'Done ✓' : 'Dropped'}
-            {g.targetDate ? ` · target ${g.targetDate}` : ''}
-          </Text>
-          {g.status === 'active' ? (
-            <View style={s.row}>
-              <Pressable style={s.buttonOutline} onPress={async () => { await setGoalStatus(db, g.id, 'done'); load(); }}>
-                <Text style={s.buttonOutlineText}>Mark done</Text>
-              </Pressable>
-              <Pressable onPress={async () => { await setGoalStatus(db, g.id, 'dropped'); load(); }}>
-                <Text style={[s.muted, { color: colors.danger }]}>Drop</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <Pressable onPress={async () => { await setGoalStatus(db, g.id, 'active'); load(); }}>
-              <Text style={[s.muted, { color: colors.accent }]}>Reactivate</Text>
-            </Pressable>
-          )}
-        </View>
-      ))}
+      {adding || active.length === 0 ? (
+        <NewGoal onAdded={() => { setAdding(false); load(); }} />
+      ) : (
+        <Pressable style={s.buttonOutline} onPress={() => setAdding(true)}>
+          <Text style={s.buttonOutlineText}>+ New goal</Text>
+        </Pressable>
+      )}
+      {goals.map((g) => <GoalCard key={`${g.id}-${g.target}-${g.status}`} goal={g} onChanged={load} />)}
     </ScrollView>
   );
 }
