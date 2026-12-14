@@ -17,6 +17,7 @@ export default function RootLayout() {
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Log' }} />
+        <Tabs.Screen name="trends" options={{ title: 'Trends' }} />
         <Tabs.Screen name="goals" options={{ title: 'Goals' }} />
         <Tabs.Screen name="data" options={{ title: 'My data' }} />
       </Tabs>
