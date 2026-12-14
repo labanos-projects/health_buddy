@@ -1,0 +1,77 @@
+import { useCallback, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { counts, deleteEverything } from '../data/repo';
+import { exportAndShare, pickAndImport } from '../data/exportImport';
+import { colors, s } from '../ui/theme';
+
+export default function MyDataScreen() {
+  const db = useSQLiteContext();
+  const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0 });
+
+  const load = useCallback(async () => setC(await counts(db)), [db]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  async function onExport() {
+    try {
+      await exportAndShare(db);
+    } catch (e) {
+      Alert.alert('Export failed', String((e as Error).message ?? e));
+    }
+  }
+
+  async function onImport() {
+    try {
+      const r = await pickAndImport(db);
+      if (!r) return;
+      Alert.alert('Import done', `${r.added} added, ${r.updated} updated, ${r.skipped} unchanged.`);
+      load();
+    } catch (e) {
+      Alert.alert('Import failed', String((e as Error).message ?? e));
+    }
+  }
+
+  function onDeleteAll() {
+    Alert.alert(
+      'Delete all data?',
+      'This removes everything stored in Health Buddy on this phone. It cannot be undone. Consider exporting first.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete everything', style: 'destructive', onPress: async () => { await deleteEverything(db); load(); } },
+      ],
+    );
+  }
+
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      <View style={s.card}>
+        <Text style={s.h2}>Your data stays yours</Text>
+        <Text style={s.text}>
+          Everything you log is stored only on this phone. Health Buddy has no server that sees your
+          health data.
+        </Text>
+        <Text style={s.muted}>
+          {c.activities} activities · {c.measurements} measurements · {c.goals} goals
+        </Text>
+      </View>
+
+      <View style={s.card}>
+        <Text style={s.h2}>Take it with you</Text>
+        <Text style={s.text}>
+          Export everything as one open JSON file. Save it to Files, iCloud Drive, Google Drive or mail it
+          to yourself. You can import it again on any phone.
+        </Text>
+        <Pressable style={s.button} onPress={onExport}><Text style={s.buttonText}>Export all data</Text></Pressable>
+        <Pressable style={s.buttonOutline} onPress={onImport}><Text style={s.buttonOutlineText}>Import from file</Text></Pressable>
+      </View>
+
+      <View style={s.card}>
+        <Text style={s.h2}>Delete</Text>
+        <Pressable style={[s.buttonOutline, { borderColor: colors.danger }]} onPress={onDeleteAll}>
+          <Text style={[s.buttonOutlineText, { color: colors.danger }]}>Delete all my data</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}

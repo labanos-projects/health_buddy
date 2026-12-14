@@ -1,0 +1,33 @@
+# Health Buddy
+
+A privacy-first health & fitness buddy app for iOS and Android (Expo / React Native).
+
+Users' health data stays on their phone and, optionally, in their own cloud. There's no server that
+holds it. See [docs/PRIVACY.md](docs/PRIVACY.md) for the principles and [docs/ROADMAP.md](docs/ROADMAP.md) for the plan.
+
+## Stack
+
+- Expo SDK 58, React Native, TypeScript, Expo Router (`src/app/`)
+- `expo-sqlite` for on-device storage (`src/data/`)
+- `expo-file-system` + `expo-sharing` + `expo-document-picker` for export/import
+
+## Structure
+
+```
+src/app/          screens (Expo Router): Log, Goals, My data
+src/data/schema.ts  types + SQLite migrations (append-only)
+src/data/db.ts      opens/migrates the database
+src/data/repo.ts    reads/writes
+src/data/exportImport.ts  open JSON export, merge-on-import
+src/ui/theme.ts     shared styles
+```
+
+## Develop
+
+```bash
+npm install
+npx expo start         # dev server
+npm run typecheck
+```
+
+Use `npx expo install <pkg>` to add packages (picks SDK-compatible versions).
