@@ -11,7 +11,9 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import type { Activity, AllData, Goal, GolfRound, Measurement, SleepNight } from './schema';
 import { SCHEMA_VERSION } from './schema';
-import { readAll, upsertActivity, upsertGoal, upsertGolfRound, upsertMeasurement, upsertSleep } from './repo';
+import {
+  findDuplicateActivity, readAll, upsertActivity, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertSleep,
+} from './repo';
 
 export const EXPORT_FORMAT = 'health_buddy_export';
 /** 2: adds `sleep` and `origin`. 3: adds `golfRounds` and activity `startAt`. Older files still import. */
@@ -115,9 +117,16 @@ export async function importExport(db: SQLiteDatabase, file: ExportFile): Promis
     }
   }
 
+  // Activities that are the same workout as one already here (e.g. from Apple Health) are skipped,
+  // and daily values replace another source's value for that day.
+  const upsertActivityOnce = async (db: SQLiteDatabase, a: Activity) => {
+    if (await findDuplicateActivity(db, a)) { result.added--; result.skipped++; return; }
+    await upsertActivity(db, a);
+  };
+
   await db.withTransactionAsync(async () => {
-    await merge<Activity>('activities', file.data.activities, upsertActivity);
-    await merge<Measurement>('measurements', file.data.measurements, upsertMeasurement);
+    await merge<Activity>('activities', file.data.activities, upsertActivityOnce);
+    await merge<Measurement>('measurements', file.data.measurements, upsertImportedMeasurement);
     await merge<Goal>('goals', file.data.goals, upsertGoal);
     await merge<SleepNight>('sleep_nights', file.data.sleep, upsertSleep);
     await merge<GolfRound>('golf_rounds', file.data.golfRounds, upsertGolfRound);
