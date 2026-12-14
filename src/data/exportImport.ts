@@ -9,12 +9,13 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import type { Activity, AllData, Goal, Measurement } from './schema';
+import type { Activity, AllData, Goal, Measurement, SleepNight } from './schema';
 import { SCHEMA_VERSION } from './schema';
-import { readAll, upsertActivity, upsertGoal, upsertMeasurement } from './repo';
+import { readAll, upsertActivity, upsertGoal, upsertMeasurement, upsertSleep } from './repo';
 
 export const EXPORT_FORMAT = 'health_buddy_export';
-export const EXPORT_FORMAT_VERSION = 1;
+/** 2: adds `sleep` and `origin`. Version 1 files still import (they just have no sleep). */
+export const EXPORT_FORMAT_VERSION = 2;
 
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
@@ -80,6 +81,7 @@ export function parseExport(text: string): ExportFile {
       activities: f.data.activities ?? [],
       measurements: f.data.measurements ?? [],
       goals: f.data.goals ?? [],
+      sleep: f.data.sleep ?? [],
     },
   };
 }
@@ -116,6 +118,7 @@ export async function importExport(db: SQLiteDatabase, file: ExportFile): Promis
     await merge<Activity>('activities', file.data.activities, upsertActivity);
     await merge<Measurement>('measurements', file.data.measurements, upsertMeasurement);
     await merge<Goal>('goals', file.data.goals, upsertGoal);
+    await merge<SleepNight>('sleep_nights', file.data.sleep, upsertSleep);
   });
   return result;
 }

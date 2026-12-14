@@ -5,7 +5,7 @@ Built step by step. Each step leaves a usable app; later steps build on earlier 
 | # | Step | Status |
 |---|------|--------|
 | 1 | **Foundation**: Expo app, on-device SQLite, data model with UUIDs + timestamps, Log / Goals / My data screens | ✅ Skeleton in place |
-| 2 | **Apple Health import** (iOS): read workouts, steps, sleep, weight, resting HR, VO2max. Garmin data arrives via Garmin Connect → Apple Health, so no Garmin API and no server | ⏳ |
+| 2 | **Apple Health import** (iOS): read workouts, sleep (with stages), weight, resting HR, VO2max. Garmin data arrives via Garmin Connect → Apple Health, so no Garmin API and no server | ✅ First version (0.2.0). Steps and a Garmin-export import for older history still to do |
 | 3 | **Export / import / delete**: one open JSON file via the share sheet, merge-on-import, delete everything | ✅ First version in place |
 | 4 | **Private cloud backup/sync**: iCloud (iOS) first, stored in the user's own account. Encrypted export file first, real sync later | ⏳ |
 | 5 | **The buddy**: history, goals with check-ins, simple trends, nudges | ⏳ |
@@ -27,8 +27,11 @@ The app icon is `assets/icon.svg`; `npm install` generates `assets/icon.png` fro
 
 ## Notes for later steps
 
-- **Step 2** needs a dev build (HealthKit isn't available in Expo Go) and a config plugin for the
-  HealthKit entitlement + usage strings.
+- **Step 2** uses `@kingstinct/react-native-healthkit` (read-only). Imported rows use the HealthKit UUID as id, sleep
+  nights a stable id per date, so re-syncing never duplicates. First sync reads 2 years back, later syncs from the last
+  sync minus 7 days. HealthKit needs a real build (TestFlight), not Expo Go.
+- **Older history:** Garmin only writes to Apple Health from when the connection was turned on. A "Import Garmin
+  export" feature (the GDPR zip) can fill in the years before.
 - **Step 4** sync: rows already have UUIDs and `updatedAt`, so "newest wins" merging works. Deletions will need
   tombstones (a `deleted_at` column) before real two-way sync.
 - **Step 6** MCP tools should mirror the export format (`readAll`-shaped data), so there's one model everywhere.

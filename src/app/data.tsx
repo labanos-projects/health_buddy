@@ -1,17 +1,40 @@
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { counts, deleteEverything } from '../data/repo';
 import { exportAndShare, pickAndImport } from '../data/exportImport';
+import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { colors, s } from '../ui/theme';
 
 export default function MyDataScreen() {
   const db = useSQLiteContext();
-  const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0 });
+  const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0 });
+  const [lastSync, setLastSync] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const healthAvailable = appleHealthAvailable();
 
-  const load = useCallback(async () => setC(await counts(db)), [db]);
+  const load = useCallback(async () => {
+    setC(await counts(db));
+    setLastSync(await getLastSync(db));
+  }, [db]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  async function onSyncHealth() {
+    setSyncing(true);
+    try {
+      const r = await syncAppleHealth(db);
+      Alert.alert(
+        'Apple Health synced',
+        `Since ${r.since}: ${r.workouts} workouts, ${r.sleepNights} nights of sleep, ${r.measurements} measurements.`,
+      );
+      load();
+    } catch (e) {
+      Alert.alert('Sync failed', String((e as Error).message ?? e));
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function onExport() {
     try {
@@ -52,9 +75,27 @@ export default function MyDataScreen() {
           health data.
         </Text>
         <Text style={s.muted}>
-          {c.activities} activities · {c.measurements} measurements · {c.goals} goals
+          {c.activities} activities · {c.sleep} nights of sleep · {c.measurements} measurements · {c.goals} goals
         </Text>
       </View>
+
+      {healthAvailable && (
+        <View style={s.card}>
+          <Text style={s.h2}>Apple Health</Text>
+          <Text style={s.text}>
+            Read workouts, sleep, weight, resting heart rate and VO2max from Apple Health, including what Garmin
+            Connect writes there. Health Buddy only reads, and the data stays on this phone.
+          </Text>
+          <Text style={s.muted}>
+            {lastSync ? `Last sync: ${new Date(lastSync).toLocaleString()}` : 'Not connected yet. The first sync reads the last 2 years.'}
+          </Text>
+          <Pressable style={[s.button, syncing && { opacity: 0.6 }]} onPress={onSyncHealth} disabled={syncing}>
+            {syncing ? <ActivityIndicator color="#fff" /> : (
+              <Text style={s.buttonText}>{lastSync ? 'Sync now' : 'Connect Apple Health'}</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
 
       <View style={s.card}>
         <Text style={s.h2}>Take it with you</Text>

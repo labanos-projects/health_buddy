@@ -132,24 +132,55 @@ jobs:
               tail -n 40 "$RUNNER_TEMP/archive.log"; exit 1; }
           tail -n 20 "$RUNNER_TEMP/archive.log"
 
-      - name: Sign for App Store and upload to App Store Connect (TestFlight)
+      # Export (= sign for App Store) to a local .ipa first, check that the entitlements the app needs made it
+      # into the signed app, then upload. Catches e.g. a missing HealthKit entitlement before it reaches TestFlight.
+      - name: Sign for App Store (local export)
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          write_opts() {
+            cat > "$RUNNER_TEMP/ExportOptions-$1.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>$1</string>
             <key>teamID</key><string>$TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
             <key>uploadSymbols</key><true/>
           </dict></plist>
           EOF
+          }
+          write_opts export
+          write_opts upload
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/$SCHEME.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" \
             -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/export.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/export.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/export.log"
+
+      - name: Check entitlements of the signed app
+        run: |
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa"
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          APP=$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)
+          codesign -d --entitlements - --xml "$APP" > "$RUNNER_TEMP/ent.plist" 2>/dev/null
+          plutil -p "$RUNNER_TEMP/ent.plist"
+          for key in com.apple.developer.healthkit; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$RUNNER_TEMP/ent.plist" >/dev/null 2>&1 \
+              || { echo "::error::Signed app is missing entitlement $key — not uploading"; exit 1; }
+          done
+
+      - name: Upload to App Store Connect (TestFlight)
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/$SCHEME.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" \
+            -exportPath "$RUNNER_TEMP/upload" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \

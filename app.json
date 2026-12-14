@@ -2,7 +2,7 @@
   "expo": {
     "name": "Health Buddy",
     "slug": "health-buddy",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -20,7 +20,15 @@
     "scheme": "healthbuddy",
     "plugins": [
       "expo-router",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Health Buddy reads your workouts, sleep, weight, resting heart rate and VO2max to show your history and progress. The data stays on your phone.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

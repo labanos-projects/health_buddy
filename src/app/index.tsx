@@ -2,11 +2,18 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { addActivity, addMeasurement, deleteActivity, listActivities, listMeasurements, today } from '../data/repo';
-import type { Activity, Measurement } from '../data/schema';
+import { addActivity, addMeasurement, deleteActivity, listActivities, listMeasurements, listSleep, today } from '../data/repo';
+import type { Activity, Measurement, SleepNight } from '../data/schema';
+import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { s } from '../ui/theme';
 
 const QUICK_TYPES = ['gym', 'running', 'golf', 'walk', 'cycling', 'soccer'];
+
+/** Re-sync Apple Health quietly when the app opens, at most this often (only once it has been connected). */
+const AUTO_SYNC_MS = 30 * 60_000;
+
+const hm = (min: number | null) => (min == null ? '–' : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}`);
+const originLabel = (o?: string | null) => (!o ? '' : o === 'Connect' ? ' · Garmin' : ` · ${o}`);
 
 const num = (v: string) => {
   const n = parseFloat(v.replace(',', '.'));
@@ -17,6 +24,9 @@ export default function LogScreen() {
   const db = useSQLiteContext();
   const [activities, setActivities] = useState<Activity[]>([]);
   const [latestWeight, setLatestWeight] = useState<Measurement | null>(null);
+  const [latestRhr, setLatestRhr] = useState<Measurement | null>(null);
+  const [latestVo2, setLatestVo2] = useState<Measurement | null>(null);
+  const [lastNight, setLastNight] = useState<SleepNight | null>(null);
 
   const [type, setType] = useState('gym');
   const [minutes, setMinutes] = useState('');
@@ -27,9 +37,24 @@ export default function LogScreen() {
   const load = useCallback(async () => {
     setActivities(await listActivities(db, 50));
     setLatestWeight((await listMeasurements(db, 'weight'))[0] ?? null);
+    setLatestRhr((await listMeasurements(db, 'resting_hr'))[0] ?? null);
+    setLatestVo2((await listMeasurements(db, 'vo2max'))[0] ?? null);
+    setLastNight((await listSleep(db, 1))[0] ?? null);
   }, [db]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const autoSync = useCallback(async () => {
+    if (!appleHealthAvailable()) return;
+    const last = await getLastSync(db);
+    if (!last || Date.now() - new Date(last).getTime() < AUTO_SYNC_MS) return;
+    try {
+      await syncAppleHealth(db);
+      load();
+    } catch {
+      // Quiet background refresh; the "My data" tab shows errors when syncing by hand.
+    }
+  }, [db, load]);
+
+  useFocusEffect(useCallback(() => { load(); autoSync(); }, [load, autoSync]));
 
   async function saveActivity() {
     if (!type.trim()) return;
@@ -55,6 +80,20 @@ export default function LogScreen() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      {(lastNight || latestRhr || latestVo2) && (
+        <View style={s.card}>
+          <Text style={s.h2}>Latest</Text>
+          {lastNight && (
+            <Text style={s.text}>
+              Sleep {lastNight.date}: {hm(lastNight.asleepMin)}
+              {lastNight.deepMin != null ? `  (deep ${hm(lastNight.deepMin)}, REM ${hm(lastNight.remMin)})` : ''}
+            </Text>
+          )}
+          {latestRhr && <Text style={s.text}>Resting HR: {latestRhr.value} bpm ({latestRhr.date})</Text>}
+          {latestVo2 && <Text style={s.text}>VO2max: {latestVo2.value} ({latestVo2.date})</Text>}
+        </View>
+      )}
+
       <View style={s.card}>
         <Text style={s.h2}>Log today's activity</Text>
         <View style={[s.row, { flexWrap: 'wrap' }]}>
@@ -93,6 +132,7 @@ export default function LogScreen() {
               {a.date} · {a.type}
               {a.durationMin != null ? ` · ${a.durationMin} min` : ''}
               {a.distanceKm != null ? ` · ${a.distanceKm} km` : ''}
+              {originLabel(a.origin)}
             </Text>
             {a.note ? <Text style={s.muted}>{a.note}</Text> : null}
           </Pressable>

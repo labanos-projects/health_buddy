@@ -27,6 +27,8 @@ export interface Activity extends BaseRow {
   durationMin: number | null;
   distanceKm: number | null;
   note: string | null;
+  /** App/device that recorded it, e.g. "Connect" (Garmin) for Apple Health imports. Null for manual entries. */
+  origin?: string | null;
 }
 
 /** A single body measurement such as weight, resting HR or VO2max */
@@ -35,6 +37,22 @@ export interface Measurement extends BaseRow {
   kind: string; // e.g. "weight", "resting_hr", "vo2max", "waist"
   value: number;
   unit: string; // e.g. "kg", "bpm", "ml/kg/min", "cm"
+  origin?: string | null;
+}
+
+/** One night of sleep, assigned to the date you woke up. Minutes per stage. */
+export interface SleepNight extends BaseRow {
+  /** Local date of waking up, YYYY-MM-DD */
+  date: string;
+  asleepMin: number;
+  deepMin: number | null;
+  remMin: number | null;
+  coreMin: number | null;
+  awakeMin: number | null;
+  /** ISO timestamps of first and last sleep sample */
+  startAt: string;
+  endAt: string;
+  origin?: string | null;
 }
 
 export type GoalStatus = 'active' | 'done' | 'dropped';
@@ -50,6 +68,7 @@ export interface AllData {
   activities: Activity[];
   measurements: Measurement[];
   goals: Goal[];
+  sleep: SleepNight[];
 }
 
 /**
@@ -93,6 +112,31 @@ export const MIGRATIONS: string[] = [
     target_date TEXT,
     status TEXT NOT NULL
   );
+  `,
+  // 2: Apple Health import: sleep, origin of imported rows, small key/value store for app state
+  `
+  ALTER TABLE activities ADD COLUMN origin TEXT;
+  ALTER TABLE measurements ADD COLUMN origin TEXT;
+
+  CREATE TABLE sleep_nights (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    date TEXT NOT NULL,
+    asleep_min REAL NOT NULL,
+    deep_min REAL,
+    rem_min REAL,
+    core_min REAL,
+    awake_min REAL,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    origin TEXT
+  );
+  CREATE INDEX idx_sleep_date ON sleep_nights(date);
+
+  -- App state such as last sync time. Not user data, not exported.
+  CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
   `,
 ];
 

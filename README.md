@@ -10,6 +10,7 @@ holds it. See [docs/PRIVACY.md](docs/PRIVACY.md) for the principles and [docs/RO
 - Expo SDK 58, React Native, TypeScript, Expo Router (`src/app/`)
 - `expo-sqlite` for on-device storage (`src/data/`)
 - `expo-file-system` + `expo-sharing` + `expo-document-picker` for export/import
+- `@kingstinct/react-native-healthkit` for reading Apple Health (`src/health/`)
 
 ## Structure
 
@@ -19,6 +20,7 @@ src/data/schema.ts  types + SQLite migrations (append-only)
 src/data/db.ts      opens/migrates the database
 src/data/repo.ts    reads/writes
 src/data/exportImport.ts  open JSON export, merge-on-import
+src/health/         Apple Health import (appleHealth.ts) and sleep-night logic (sleep.ts)
 src/ui/theme.ts     shared styles
 ```
 
