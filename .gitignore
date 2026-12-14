@@ -37,3 +37,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# generated from assets/icon.svg on npm install
+/assets/icon.png

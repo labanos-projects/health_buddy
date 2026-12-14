@@ -12,17 +12,16 @@ Built step by step. Each step leaves a usable app; later steps build on earlier 
 | 6 | **MCP (opt-in)**: a thin pass-through server that reads from the user's own cloud on demand and never stores data. Clear consent and an easy disconnect | ⏳ |
 | 7 | **Android**: Health Connect import + Google Drive app folder (`drive.appdata`, a non-sensitive scope) | ⏳ |
 
-## Next up: getting step 1 onto a phone
+## Getting it onto a phone
 
-1. `npm install`, then `npx expo start` and open in Expo Go for a quick look (or a dev build, see below).
-2. `npx eas-cli login`, then `npx eas-cli build:configure` (links the project to Expo).
-3. `npx eas-cli build -p ios --profile development` gives a dev build on your iPhone.
-4. `npx eas-cli build -p ios --profile production` + `npx eas-cli submit -p ios` sends it to TestFlight,
-   using the same Apple Developer account as the cellar app.
+- **TestFlight:** Actions → "iOS build → TestFlight" → Run workflow (or push a tag `ios-vX.Y.Z`).
+  Same approach and org secrets as cellar: `expo prebuild` + `xcodebuild`, signed with the App Store Connect API key.
+  Version comes from `app.json` (`expo.version`), build number = run number + 100.
+  One-time: an App Store Connect app record for bundle id `dk.labanos.healthbuddy`.
+- **Quick local look:** `npm install`, `npx expo start`, open in Expo Go.
+- **CI:** every push runs typecheck + an iOS bundle build (`.github/workflows/ci.yml`).
 
-There's no app icon yet (the default Expo icon is used). Add `assets/icon.png` + `"icon"` in `app.json` before TestFlight.
-
-Bundle id: `dk.labanos.healthbuddy` (change in `app.json` before the first App Store Connect build if you prefer another).
+The app icon is `assets/icon.svg`; `npm install` generates `assets/icon.png` from it (not committed).
 
 ## Notes for later steps
 

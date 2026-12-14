@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A9470"/>
+      <stop offset="1" stop-color="#245F45"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed square: iOS applies the rounded mask itself. -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- Heart -->
+  <path d="M512 812
+           C 470 776 236 612 236 420
+           C 236 318 314 244 404 244
+           C 456 244 492 270 512 300
+           C 532 270 568 244 620 244
+           C 710 244 788 318 788 420
+           C 788 612 554 776 512 812 Z"
+        fill="#F6F7F4"/>
+  <!-- Pulse line across the heart -->
+  <polyline points="196,520 392,520 440,436 500,616 560,392 612,520 828,520"
+            fill="none" stroke="#2F7D5B" stroke-width="44"
+            stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
