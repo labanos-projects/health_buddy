@@ -5,6 +5,7 @@ name: iOS build → TestFlight
 # no certificates in the repo) and upload to TestFlight. No Expo account or EAS needed.
 #
 # Run it: Actions → "iOS build → TestFlight" → Run workflow, or push a tag like `ios-v0.2.0`.
+# Default machine is Peter's Mac as a self-hosted runner (docs/SELF_HOSTED_RUNNER.md); GitHub's Macs are options.
 #
 # Needs (org- or repo-level, the same ones cellar uses):
 #   APPLE_TEAM_ID (variable or secret) – the 10-character Team ID
@@ -20,10 +21,10 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS runner (switch if GitHub has no capacity for the default)
+        description: Where to build (self-hosted = Peter's Mac, see docs/SELF_HOSTED_RUNNER.md)
         type: choice
-        default: macos-26
-        options: [macos-26, macos-15]
+        default: self-hosted
+        options: [self-hosted, macos-26, macos-15]
   push:
     tags: ['ios-v*']
 
@@ -36,7 +37,7 @@ env:
 
 jobs:
   testflight:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'self-hosted' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -59,14 +60,22 @@ jobs:
           [ "$HAS_P8" = "true" ]  || missing="$missing ASC_KEY_P8"
           if [ -n "$missing" ]; then echo "::error::Missing:$missing — see the comment at the top of ios-testflight.yml"; exit 1; fi
 
-      # App Store uploads need the Xcode 26 SDK. Pick the newest Xcode 26 on the runner (older images may default to 16).
+      # App Store uploads need the Xcode 26 SDK. Use the active Xcode if it is 26, otherwise the newest Xcode 26
+      # in /Applications. Uses DEVELOPER_DIR instead of `sudo xcode-select`, so it works on a self-hosted Mac too.
       - name: Select Xcode 26
         run: |
-          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          V=$(xcodebuild -version)
-          echo "$V"
-          case "$V" in "Xcode 26"*) ;; *) echo "::error::No Xcode 26 on this runner — use macos-26"; exit 1;; esac
+          is26() { case "$("$1/usr/bin/xcodebuild" -version 2>/dev/null | head -1)" in "Xcode 26"*) return 0;; esac; return 1; }
+          DEV=$(xcode-select -p)
+          if ! is26 "$DEV"; then
+            DEV=""
+            for app in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -rV); do
+              if is26 "$app/Contents/Developer"; then DEV="$app/Contents/Developer"; break; fi
+            done
+          fi
+          [ -n "$DEV" ] || { echo "::error::No Xcode 26 found on this machine"; exit 1; }
+          echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$DEV" xcodebuild -version
+          command -v pod >/dev/null || { echo "::error::CocoaPods missing — brew install cocoapods"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:

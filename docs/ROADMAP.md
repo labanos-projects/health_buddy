@@ -15,6 +15,8 @@ Built step by step. Each step leaves a usable app; later steps build on earlier 
 ## Getting it onto a phone
 
 - **TestFlight:** Actions → "iOS build → TestFlight" → Run workflow (or push a tag `ios-vX.Y.Z`).
+  Builds on Peter's Mac as a self-hosted runner by default (setup: [SELF_HOSTED_RUNNER.md](SELF_HOSTED_RUNNER.md));
+  GitHub's Macs (`macos-26`, `macos-15`) can be picked instead.
   Same approach and org secrets as cellar: `expo prebuild` + `xcodebuild`, signed with the App Store Connect API key.
   Version comes from `app.json` (`expo.version`), build number = run number + 100.
   One-time: an App Store Connect app record for bundle id `dk.labanos.healthbuddy`.
