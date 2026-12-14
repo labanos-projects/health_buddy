@@ -66,9 +66,16 @@ def read_key(item: str) -> str:
                                  capture_output=True, text=True, check=True)
         except subprocess.CalledProcessError:
             sys.exit(f'Could not read "{item}" from the Keychain. Check the item name (Keychain Access -> "Where" or "Name").')
-    key = out.stdout.strip()
+    raw = out.stdout.rstrip("\n")
+    key = raw.strip().strip("[]<>\"'")
     if not key:
         sys.exit("The Keychain item is empty.")
+    notes = []
+    if raw != key:
+        notes.append("removed surrounding spaces/brackets/quotes")
+    if any(c.isspace() for c in key):
+        notes.append("WARNING: the key contains spaces or line breaks")
+    print(f"Key from Keychain: {len(key)} characters" + (f" ({'; '.join(notes)})" if notes else ""))
     return key
 
 
@@ -79,8 +86,8 @@ def http(method: str, url: str, headers: dict, data: bytes | None = None):
     cfg = "".join(f'header = "{k}: {v}"\n' for k, v in {"User-Agent": UA, "Accept": "application/json", **headers}.items())
     for attempt in range(4):
         cmd = ["curl", "-sS", "--max-time", "60", "-K", "-", "-X", method, "-w", "\n%{http_code}", url]
-        if data is not None:
-            cmd += ["--data-binary", data.decode() if data else ""]
+        if data:
+            cmd += ["--data-binary", data.decode()]
         p = subprocess.run(cmd, input=cfg, capture_output=True, text=True)
         if p.returncode != 0:
             raise SystemExit(f"{method} {url.split('?')[0]} failed: {p.stderr.strip()[:300]}")
@@ -90,7 +97,11 @@ def http(method: str, url: str, headers: dict, data: bytes | None = None):
             time.sleep(10 * (attempt + 1))
             continue
         if code >= 400:
-            raise SystemExit(f"{method} {url.split('?')[0]} -> HTTP {code}: {body[:300]}")
+            hint = ""
+            if code == 401 and "token" in url:
+                hint = ("\nGarmin rejected the key. Check that the Keychain item holds exactly the key Garmin showed "
+                        "(not its name), that it hasn't expired, and that it wasn't deleted in Garmin Connect.")
+            raise SystemExit(f"{method} {url.split('?')[0]} -> HTTP {code}: {body[:300]}{hint}")
         if not body.strip():
             return None
         try:
@@ -101,7 +112,7 @@ def http(method: str, url: str, headers: dict, data: bytes | None = None):
 
 
 def get_token(key: str) -> str:
-    resp = http("POST", TOKEN_URL, {"Authorization": f"ApiKey {key}"}, data=b"")
+    resp = http("POST", TOKEN_URL, {"Authorization": f"ApiKey {key}"})
     if isinstance(resp, dict):
         for k in ("access_token", "accessToken", "token"):
             if resp.get(k):
