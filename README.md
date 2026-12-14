@@ -21,6 +21,7 @@ src/data/db.ts      opens/migrates the database
 src/data/repo.ts    reads/writes
 src/data/exportImport.ts  open JSON export, merge-on-import
 src/health/         Apple Health import (appleHealth.ts) and sleep-night logic (sleep.ts)
+src/garmin/         Garmin export import: zip reader (zip.ts), parser (parse.ts), on-device glue (importGarmin.ts)
 src/ui/theme.ts     shared styles
 ```
 

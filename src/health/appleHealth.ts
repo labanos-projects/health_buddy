@@ -9,7 +9,7 @@
  */
 import { Platform } from 'react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
+import { stableId } from '../data/ids';
 import {
   WorkoutActivityType,
   isHealthDataAvailable,
@@ -20,7 +20,7 @@ import {
 } from '@kingstinct/react-native-healthkit';
 import type { Activity, Measurement } from '../data/schema';
 import { buildSleepNights, localDate } from './sleep';
-import { getMeta, setMeta, upsertActivity, upsertMeasurement, upsertSleep } from '../data/repo';
+import { getMeta, setMeta, upsertImportedActivity, upsertImportedMeasurement, upsertSleep } from '../data/repo';
 
 const LAST_SYNC_KEY = 'appleHealth.lastSync';
 /** How far back the first sync reaches. */
@@ -58,12 +58,6 @@ export interface SyncResult {
 
 // ---------- helpers ----------
 
-
-/** Stable UUID-shaped id derived from a string, for rows that HealthKit has no single UUID for. */
-async function stableId(key: string): Promise<string> {
-  const h = await digestStringAsync(CryptoDigestAlgorithm.SHA256, key);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
 
 function toMinutes(q: { quantity: number; unit: string } | undefined): number | null {
   if (!q) return null;
@@ -156,6 +150,7 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     distanceKm: round1(toKm(w.totalDistance)),
     note: null,
     origin: originOf(w),
+    startAt: w.startDate.toISOString(),
   }));
 
   const measurementRows: Measurement[] = [
@@ -177,8 +172,8 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
   const sleepRows = await buildSleepNights(sleepSamples, now, (date) => stableId(`apple_health:sleep:${date}`));
 
   await db.withTransactionAsync(async () => {
-    for (const a of activityRows) await upsertActivity(db, a);
-    for (const m of measurementRows) { await upsertMeasurement(db, m); measurementCount++; }
+    for (const a of activityRows) await upsertImportedActivity(db, a);
+    for (const m of measurementRows) { await upsertImportedMeasurement(db, m); measurementCount++; }
     for (const n of sleepRows) await upsertSleep(db, n);
     await setMeta(db, LAST_SYNC_KEY, syncStartedAt);
   });

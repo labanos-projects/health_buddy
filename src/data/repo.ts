@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
-import type { Activity, AllData, Goal, GoalStatus, Measurement, SleepNight, Source } from './schema';
+import type { Activity, AllData, Goal, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
 
 const now = () => new Date().toISOString();
 
@@ -15,7 +15,7 @@ export const today = () => {
 type ActivityRow = {
   id: string; created_at: string; updated_at: string; source: Source;
   date: string; type: string; duration_min: number | null; distance_km: number | null; note: string | null;
-  origin: string | null;
+  origin: string | null; start_at: string | null;
 };
 type MeasurementRow = {
   id: string; created_at: string; updated_at: string; source: Source;
@@ -29,7 +29,7 @@ type GoalRow = {
 const toActivity = (r: ActivityRow): Activity => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
   date: r.date, type: r.type, durationMin: r.duration_min, distanceKm: r.distance_km, note: r.note,
-  origin: r.origin,
+  origin: r.origin, startAt: r.start_at,
 });
 const toMeasurement = (r: MeasurementRow): Measurement => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
@@ -59,11 +59,43 @@ export async function addActivity(db: SQLiteDatabase, a: NewActivity): Promise<A
 export async function upsertActivity(db: SQLiteDatabase, a: Activity) {
   await db.runAsync(
     `INSERT OR REPLACE INTO activities
-     (id, created_at, updated_at, source, date, type, duration_min, distance_km, note, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, created_at, updated_at, source, date, type, duration_min, distance_km, note, origin, start_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     a.id, a.createdAt, a.updatedAt, a.source, a.date, a.type, a.durationMin, a.distanceKm, a.note,
-    a.origin ?? null,
+    a.origin ?? null, a.startAt ?? null,
   );
+}
+
+/**
+ * The same workout can arrive twice: from Apple Health (written there by Garmin Connect) and from a Garmin
+ * export. Finds an existing row (with a different id) that is the same workout: start within 3 minutes, or,
+ * for rows without a start time, same date and type with a duration within 3 minutes.
+ */
+export async function findDuplicateActivity(db: SQLiteDatabase, a: Activity): Promise<string | null> {
+  if (a.startAt) {
+    const t = new Date(a.startAt).getTime();
+    const r = await db.getFirstAsync<{ id: string }>(
+      'SELECT id FROM activities WHERE start_at BETWEEN ? AND ? AND id <> ? LIMIT 1',
+      new Date(t - 180_000).toISOString(), new Date(t + 180_000).toISOString(), a.id,
+    );
+    if (r) return r.id;
+  }
+  if (a.durationMin != null) {
+    const r = await db.getFirstAsync<{ id: string }>(
+      `SELECT id FROM activities WHERE date = ? AND type = ? AND id <> ? AND start_at IS NULL
+       AND source <> 'manual' AND ABS(COALESCE(duration_min, -999) - ?) <= 3 LIMIT 1`,
+      a.date, a.type, a.id, a.durationMin,
+    );
+    if (r) return r.id;
+  }
+  return null;
+}
+
+/** Inserts/updates an imported activity unless the same workout is already there from another source. */
+export async function upsertImportedActivity(db: SQLiteDatabase, a: Activity): Promise<boolean> {
+  if (await findDuplicateActivity(db, a)) return false;
+  await upsertActivity(db, a);
+  return true;
 }
 
 export async function listActivities(db: SQLiteDatabase, limit = 100): Promise<Activity[]> {
@@ -99,6 +131,19 @@ export async function upsertMeasurement(db: SQLiteDatabase, m: Measurement) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     m.id, m.createdAt, m.updatedAt, m.source, m.date, m.kind, m.value, m.unit, m.origin ?? null,
   );
+}
+
+/** Daily values: one per kind and date. The newest import replaces what another source had for that day. */
+const DAILY_KINDS = new Set(['steps', 'resting_hr', 'vo2max', 'weight']);
+
+export async function upsertImportedMeasurement(db: SQLiteDatabase, m: Measurement) {
+  if (DAILY_KINDS.has(m.kind)) {
+    await db.runAsync(
+      "DELETE FROM measurements WHERE kind = ? AND date = ? AND id <> ? AND source <> 'manual'",
+      m.kind, m.date, m.id,
+    );
+  }
+  await upsertMeasurement(db, m);
 }
 
 export async function listMeasurements(db: SQLiteDatabase, kind?: string): Promise<Measurement[]> {
@@ -157,7 +202,9 @@ const toSleep = (r: SleepRow): SleepNight => ({
   awakeMin: r.awake_min, startAt: r.start_at, endAt: r.end_at, origin: r.origin,
 });
 
+/** One night per date: the newest import replaces what another source had for that night. */
 export async function upsertSleep(db: SQLiteDatabase, n: SleepNight) {
+  await db.runAsync('DELETE FROM sleep_nights WHERE date = ? AND id <> ?', n.date, n.id);
   await db.runAsync(
     `INSERT OR REPLACE INTO sleep_nights
      (id, created_at, updated_at, source, date, asleep_min, deep_min, rem_min, core_min, awake_min, start_at, end_at, origin)
@@ -170,6 +217,35 @@ export async function upsertSleep(db: SQLiteDatabase, n: SleepNight) {
 export async function listSleep(db: SQLiteDatabase, limit = 30): Promise<SleepNight[]> {
   const rows = await db.getAllAsync<SleepRow>('SELECT * FROM sleep_nights ORDER BY date DESC LIMIT ?', limit);
   return rows.map(toSleep);
+}
+
+// ---------- golf ----------
+
+type GolfRow = {
+  id: string; created_at: string; updated_at: string; source: Source; date: string; course: string | null;
+  holes: number; strokes: number | null; score_type: string | null; stableford: number | null;
+  handicap: number | null; tee: string | null; rating: number | null; slope: number | null; origin: string | null;
+};
+
+const toGolf = (r: GolfRow): GolfRound => ({
+  id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source, date: r.date, course: r.course,
+  holes: r.holes, strokes: r.strokes, scoreType: r.score_type, stableford: r.stableford, handicap: r.handicap,
+  tee: r.tee, rating: r.rating, slope: r.slope, origin: r.origin,
+});
+
+export async function upsertGolfRound(db: SQLiteDatabase, g: GolfRound) {
+  await db.runAsync(
+    `INSERT OR REPLACE INTO golf_rounds
+     (id, created_at, updated_at, source, date, course, holes, strokes, score_type, stableford, handicap, tee, rating, slope, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    g.id, g.createdAt, g.updatedAt, g.source, g.date, g.course, g.holes, g.strokes, g.scoreType, g.stableford,
+    g.handicap, g.tee, g.rating, g.slope, g.origin ?? null,
+  );
+}
+
+export async function listGolfRounds(db: SQLiteDatabase, limit = 20): Promise<GolfRound[]> {
+  const rows = await db.getAllAsync<GolfRow>('SELECT * FROM golf_rounds ORDER BY date DESC LIMIT ?', limit);
+  return rows.map(toGolf);
 }
 
 // ---------- app state (not user data, not exported) ----------
@@ -186,34 +262,38 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string | n
 // ---------- everything ----------
 
 export async function readAll(db: SQLiteDatabase): Promise<AllData> {
-  const [activities, measurements, goals, sleep] = await Promise.all([
+  const [activities, measurements, goals, sleep, golf] = await Promise.all([
     db.getAllAsync<ActivityRow>('SELECT * FROM activities ORDER BY date'),
     db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY created_at'),
     db.getAllAsync<SleepRow>('SELECT * FROM sleep_nights ORDER BY date'),
+    db.getAllAsync<GolfRow>('SELECT * FROM golf_rounds ORDER BY date'),
   ]);
   return {
     activities: activities.map(toActivity),
     measurements: measurements.map(toMeasurement),
     goals: goals.map(toGoal),
     sleep: sleep.map(toSleep),
+    golfRounds: golf.map(toGolf),
   };
 }
 
 export async function deleteEverything(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM activities; DELETE FROM measurements; DELETE FROM goals; DELETE FROM sleep_nights; DELETE FROM meta;',
+      'DELETE FROM activities; DELETE FROM measurements; DELETE FROM goals; DELETE FROM sleep_nights; ' +
+        'DELETE FROM golf_rounds; DELETE FROM meta;',
     );
   });
 }
 
 export async function counts(db: SQLiteDatabase) {
-  const r = await db.getFirstAsync<{ a: number; m: number; g: number; s: number }>(
+  const r = await db.getFirstAsync<{ a: number; m: number; g: number; s: number; r: number }>(
     `SELECT (SELECT COUNT(*) FROM activities) AS a,
             (SELECT COUNT(*) FROM measurements) AS m,
             (SELECT COUNT(*) FROM goals) AS g,
-            (SELECT COUNT(*) FROM sleep_nights) AS s`,
+            (SELECT COUNT(*) FROM sleep_nights) AS s,
+            (SELECT COUNT(*) FROM golf_rounds) AS r`,
   );
-  return { activities: r?.a ?? 0, measurements: r?.m ?? 0, goals: r?.g ?? 0, sleep: r?.s ?? 0 };
+  return { activities: r?.a ?? 0, measurements: r?.m ?? 0, goals: r?.g ?? 0, sleep: r?.s ?? 0, golf: r?.r ?? 0 };
 }

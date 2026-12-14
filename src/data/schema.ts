@@ -9,7 +9,7 @@
  * - Plain types that serialise 1:1 to JSON: the export format IS this model.
  */
 
-export type Source = 'manual' | 'apple_health' | 'health_connect' | 'import';
+export type Source = 'manual' | 'apple_health' | 'health_connect' | 'garmin_export' | 'import';
 
 export interface BaseRow {
   id: string;
@@ -29,6 +29,8 @@ export interface Activity extends BaseRow {
   note: string | null;
   /** App/device that recorded it, e.g. "Connect" (Garmin) for Apple Health imports. Null for manual entries. */
   origin?: string | null;
+  /** Exact start time (ISO, UTC) when known. Used to spot the same workout arriving from two sources. */
+  startAt?: string | null;
 }
 
 /** A single body measurement such as weight, resting HR or VO2max */
@@ -64,11 +66,28 @@ export interface Goal extends BaseRow {
   status: GoalStatus;
 }
 
+/** A round of golf from a scorecard (Garmin Golf). */
+export interface GolfRound extends BaseRow {
+  date: string;
+  course: string | null;
+  holes: number;
+  strokes: number | null;
+  /** "STROKE_PLAY" or "STABLEFORD" */
+  scoreType: string | null;
+  stableford: number | null;
+  handicap: number | null;
+  tee: string | null;
+  rating: number | null;
+  slope: number | null;
+  origin?: string | null;
+}
+
 export interface AllData {
   activities: Activity[];
   measurements: Measurement[];
   goals: Goal[];
   sleep: SleepNight[];
+  golfRounds: GolfRound[];
 }
 
 /**
@@ -137,6 +156,33 @@ export const MIGRATIONS: string[] = [
 
   -- App state such as last sync time. Not user data, not exported.
   CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
+  `,
+  // 3: Garmin export import: golf rounds, exact start times for de-duplicating workouts across sources
+  `
+  ALTER TABLE activities ADD COLUMN start_at TEXT;
+  CREATE INDEX idx_activities_start ON activities(start_at);
+
+  CREATE TABLE golf_rounds (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    date TEXT NOT NULL,
+    course TEXT,
+    holes INTEGER NOT NULL,
+    strokes INTEGER,
+    score_type TEXT,
+    stableford INTEGER,
+    handicap REAL,
+    tee TEXT,
+    rating REAL,
+    slope INTEGER,
+    origin TEXT
+  );
+  CREATE INDEX idx_golf_date ON golf_rounds(date);
+
+  -- Re-read Apple Health once (2 years) so existing workouts get their start time.
+  DELETE FROM meta WHERE key = 'appleHealth.lastSync';
   `,
 ];
 

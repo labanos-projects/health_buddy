@@ -5,11 +5,13 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { counts, deleteEverything } from '../data/repo';
 import { exportAndShare, pickAndImport } from '../data/exportImport';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
+import { importGarminExport, pickGarminExport } from '../garmin/importGarmin';
 import { colors, s } from '../ui/theme';
 
 export default function MyDataScreen() {
   const db = useSQLiteContext();
-  const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0 });
+  const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0, golf: 0 });
+  const [garminStatus, setGarminStatus] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const healthAvailable = appleHealthAvailable();
@@ -33,6 +35,26 @@ export default function MyDataScreen() {
       Alert.alert('Sync failed', String((e as Error).message ?? e));
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function onGarminImport() {
+    const uri = await pickGarminExport();
+    if (!uri) return;
+    setGarminStatus('Starting…');
+    try {
+      const r = await importGarminExport(db, uri, setGarminStatus);
+      Alert.alert(
+        'Garmin history imported',
+        `${r.from ?? '?'} to ${r.to ?? '?'}:\n` +
+          `${r.activities} activities (${r.duplicatesSkipped} already here)\n` +
+          `${r.golfRounds} golf rounds\n${r.sleepNights} nights of sleep\n${r.measurements} measurements`,
+      );
+      load();
+    } catch (e) {
+      Alert.alert('Import failed', String((e as Error).message ?? e));
+    } finally {
+      setGarminStatus(null);
     }
   }
 
@@ -75,7 +97,7 @@ export default function MyDataScreen() {
           health data.
         </Text>
         <Text style={s.muted}>
-          {c.activities} activities · {c.sleep} nights of sleep · {c.measurements} measurements · {c.goals} goals
+          {c.activities} activities · {c.golf} golf rounds · {c.sleep} nights of sleep · {c.measurements} measurements · {c.goals} goals
         </Text>
       </View>
 
@@ -96,6 +118,26 @@ export default function MyDataScreen() {
           </Pressable>
         </View>
       )}
+
+      <View style={s.card}>
+        <Text style={s.h2}>Garmin history</Text>
+        <Text style={s.text}>
+          Bring in everything Garmin has about you: all activities, golf rounds with scores, sleep, steps, resting
+          heart rate, weight and VO2max, as far back as your account goes.
+        </Text>
+        <Text style={s.muted}>
+          How: sign in at garmin.com/account → Data Management → Export Your Data. Garmin emails you a link to a
+          zip file (it can take a few days). Save the zip to Files, then pick it here. It's read on this
+          phone only. Importing again later is safe: nothing is duplicated.
+        </Text>
+        <Pressable style={[s.button, garminStatus != null && { opacity: 0.6 }]} onPress={onGarminImport} disabled={garminStatus != null}>
+          {garminStatus != null ? (
+            <View style={s.row}><ActivityIndicator color="#fff" /><Text style={s.buttonText}>{garminStatus}</Text></View>
+          ) : (
+            <Text style={s.buttonText}>Import Garmin export (.zip)</Text>
+          )}
+        </Pressable>
+      </View>
 
       <View style={s.card}>
         <Text style={s.h2}>Take it with you</Text>

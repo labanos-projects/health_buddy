@@ -2,8 +2,8 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { addActivity, addMeasurement, deleteActivity, listActivities, listMeasurements, listSleep, today } from '../data/repo';
-import type { Activity, Measurement, SleepNight } from '../data/schema';
+import { addActivity, addMeasurement, deleteActivity, listActivities, listGolfRounds, listMeasurements, listSleep, today } from '../data/repo';
+import type { Activity, GolfRound, Measurement, SleepNight } from '../data/schema';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { s } from '../ui/theme';
 
@@ -13,7 +13,7 @@ const QUICK_TYPES = ['gym', 'running', 'golf', 'walk', 'cycling', 'soccer'];
 const AUTO_SYNC_MS = 30 * 60_000;
 
 const hm = (min: number | null) => (min == null ? '–' : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}`);
-const originLabel = (o?: string | null) => (!o ? '' : o === 'Connect' ? ' · Garmin' : ` · ${o}`);
+const originLabel = (o?: string | null) => (!o ? '' : o === 'Connect' || o === 'Garmin export' ? ' · Garmin' : ` · ${o}`);
 
 const num = (v: string) => {
   const n = parseFloat(v.replace(',', '.'));
@@ -27,6 +27,7 @@ export default function LogScreen() {
   const [latestRhr, setLatestRhr] = useState<Measurement | null>(null);
   const [latestVo2, setLatestVo2] = useState<Measurement | null>(null);
   const [lastNight, setLastNight] = useState<SleepNight | null>(null);
+  const [golf, setGolf] = useState<GolfRound[]>([]);
 
   const [type, setType] = useState('gym');
   const [minutes, setMinutes] = useState('');
@@ -40,6 +41,7 @@ export default function LogScreen() {
     setLatestRhr((await listMeasurements(db, 'resting_hr'))[0] ?? null);
     setLatestVo2((await listMeasurements(db, 'vo2max'))[0] ?? null);
     setLastNight((await listSleep(db, 1))[0] ?? null);
+    setGolf(await listGolfRounds(db, 5));
   }, [db]);
 
   const autoSync = useCallback(async () => {
@@ -91,6 +93,19 @@ export default function LogScreen() {
           )}
           {latestRhr && <Text style={s.text}>Resting HR: {latestRhr.value} bpm ({latestRhr.date})</Text>}
           {latestVo2 && <Text style={s.text}>VO2max: {latestVo2.value} ({latestVo2.date})</Text>}
+        </View>
+      )}
+
+      {golf.length > 0 && (
+        <View style={s.card}>
+          <Text style={s.h2}>Recent golf</Text>
+          {golf.map((g) => (
+            <Text key={g.id} style={s.text}>
+              {g.date} · {g.course ?? 'Unknown course'} · {g.strokes ?? '–'} strokes
+              {g.stableford != null ? ` · ${g.stableford} pts` : ''}
+              {g.holes !== 18 ? ` (${g.holes} holes)` : ''}
+            </Text>
+          ))}
         </View>
       )}
 
