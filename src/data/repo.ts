@@ -136,7 +136,7 @@ export async function upsertMeasurement(db: SQLiteDatabase, m: Measurement) {
 }
 
 /** Daily values: one per kind and date. The newest import replaces what another source had for that day. */
-const DAILY_KINDS = new Set(['steps', 'resting_hr', 'vo2max', 'weight']);
+const DAILY_KINDS = new Set(['steps', 'resting_hr', 'vo2max', 'weight', 'moderate_min', 'vigorous_min']);
 
 export async function upsertImportedMeasurement(db: SQLiteDatabase, m: Measurement) {
   if (DAILY_KINDS.has(m.kind)) {

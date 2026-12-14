@@ -12,13 +12,15 @@ type Kind = GoalMetric | 'other';
 const KINDS: { key: Kind; label: string }[] = [
   { key: 'sleep', label: 'Sleep' },
   { key: 'steps', label: 'Steps' },
+  { key: 'vigorous', label: 'Pulse up' },
   { key: 'activity', label: 'Activity' },
+  { key: 'intensity', label: 'Intensity min' },
   { key: 'other', label: 'Other' },
 ];
 /** Step size of the − / + buttons */
-const STEP: Record<GoalMetric, number> = { sleep: 5, steps: 250, activity: 1 };
-const MIN: Record<GoalMetric, number> = { sleep: 5 * 60, steps: 1000, activity: 1 };
-const MAX: Record<GoalMetric, number> = { sleep: 10 * 60, steps: 30000, activity: 7 };
+const STEP: Record<GoalMetric, number> = { sleep: 5, steps: 250, activity: 1, vigorous: 5, intensity: 10 };
+const MIN: Record<GoalMetric, number> = { sleep: 5 * 60, steps: 1000, activity: 1, vigorous: 10, intensity: 30 };
+const MAX: Record<GoalMetric, number> = { sleep: 10 * 60, steps: 30000, activity: 7, vigorous: 300, intensity: 600 };
 const clamp = (m: GoalMetric, v: number) => Math.min(MAX[m], Math.max(MIN[m], v));
 
 function Stepper({ metric, value, onChange }: { metric: GoalMetric; value: number; onChange: (v: number) => void }) {
@@ -67,11 +69,17 @@ function WeekDots({ weeks }: { weeks: WeekValue[] }) {
 function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => void }) {
   const db = useSQLiteContext();
   const [weeks, setWeeks] = useState<WeekValue[]>([]);
+  const [latest, setLatest] = useState<string | null>(null);
   const tracked = goal.metric != null && goal.target != null;
+  const fromGarmin = goal.metric === 'vigorous' || goal.metric === 'intensity';
 
   useEffect(() => {
     if (tracked) weekly(db, goal, 9).then(setWeeks);
-  }, [db, goal, tracked]);
+    if (fromGarmin) {
+      db.getFirstAsync<{ d: string | null }>("SELECT MAX(date) AS d FROM measurements WHERE kind = 'vigorous_min'")
+        .then((r) => setLatest(r?.d ?? null));
+    }
+  }, [db, goal, tracked, fromGarmin]);
 
   const thisWeek = mondayOf();
   const current = weeks.find((w) => w.week === thisWeek);
@@ -87,13 +95,19 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => void }) {
       {tracked && goal.status === 'active' && (
         <>
           <Text style={s.text}>
-            This week{m !== 'activity' ? ' so far' : ''}:{' '}
+            This week{m === 'sleep' || m === 'steps' ? ' so far' : ''}:{' '}
             <Text style={{ fontWeight: '600' }}>
-              {current ? formatGoalValue(m, current.value) : m === 'activity' ? '0' : '–'}
+              {current ? formatGoalValue(m, current.value) : m === 'sleep' || m === 'steps' ? '–' : formatGoalValue(m, 0)}
             </Text>
             {m === 'activity' ? ` of ${goal.target} days` : `  (target ${formatGoalValue(m, goal.target!)})`}
           </Text>
           <Meter fraction={current ? current.value / goal.target! : 0} />
+          {fromGarmin && (
+            <Text style={s.muted}>
+              {latest ? `From Garmin data up to ${latest}. ` : 'No Garmin intensity data yet. '}
+              Run the Garmin script on your Mac (or import a Garmin export) to update.
+            </Text>
+          )}
           {past.length > 0 && (
             <>
               <WeekDots weeks={past} />
@@ -190,12 +204,14 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
             {kind === 'sleep' && 'Average sleep per night, each week'}
             {kind === 'steps' && 'Average steps per day, each week'}
             {kind === 'activity' && `Days with ${activityType} each week`}
+            {kind === 'vigorous' && 'Minutes with your pulse in the vigorous zone each week. Gym, cycling, running: anything that gets the heart rate up. Golf walking hardly counts.'}
+            {kind === 'intensity' && "Garmin's intensity minutes each week: moderate minutes count once, vigorous twice. Health guidelines suggest 150."}
           </Text>
           <Stepper metric={m} value={target} onChange={setTarget} />
           {suggestion?.baseline != null && (
             <Text style={s.muted}>
               Last 8 weeks: {formatGoalValue(m, suggestion.baseline)}
-              {kind === 'activity' ? ' days a week' : kind === 'sleep' ? ' per night' : ' per day'}. Suggested:{' '}
+              {kind === 'activity' ? ' days a week' : kind === 'sleep' ? ' per night' : kind === 'steps' ? ' per day' : ' a week'}. Suggested:{' '}
               {formatGoalValue(m, suggestion.target)}, a small step up.
             </Text>
           )}

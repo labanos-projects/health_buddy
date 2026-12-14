@@ -117,6 +117,11 @@ export class GarminExportParser {
       if (!date) continue;
       if (d.totalSteps > 0) this.setMeasurement('steps', date, d.totalSteps, 'steps');
       if (d.restingHeartRate > 0) this.setMeasurement('resting_hr', date, d.restingHeartRate, 'bpm');
+      // Intensity minutes: kept as 0 on days the watch was worn (steps > 0), so "no hard minutes" is a real 0.
+      if (d.totalSteps > 0 || d.moderateIntensityMinutes != null || d.vigorousIntensityMinutes != null) {
+        this.setMeasurement('moderate_min', date, d.moderateIntensityMinutes ?? 0, 'min');
+        this.setMeasurement('vigorous_min', date, d.vigorousIntensityMinutes ?? 0, 'min');
+      }
     }
   }
 

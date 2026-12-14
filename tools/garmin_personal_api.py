@@ -252,6 +252,10 @@ def main():
             date = d.get("calendarDate")
             put("steps", date, steps_value((d.get("movement") or {}).get("steps")), "steps")
             put("resting_hr", date, num((d.get("heartRate") or {}).get("restingValue")), "bpm")
+            im = d.get("intensityMinutes") or {}
+            if steps_value((d.get("movement") or {}).get("steps")) or im:
+                put("moderate_min", date, num(im.get("moderate")) or 0, "min")
+                put("vigorous_min", date, num(im.get("vigorous")) or 0, "min")
     print(f"daily values: {len(measurements)}")
 
     # Sleep (max 31 days per request)

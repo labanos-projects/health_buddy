@@ -6,6 +6,8 @@
  * - steps:    average steps per day with data (today is left out: the day isn't over)
  * - activity: number of DAYS with at least one activity of the type. Days, not activities, because a
  *             single gym visit often shows up as several activities (e.g. HIIT + elliptical + bike).
+ * - vigorous: sum of vigorous-zone minutes (any sport; golf walking barely counts here)
+ * - intensity: sum of moderate + 2 x vigorous minutes (Garmin's intensity minutes; WHO suggests 150/week)
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Goal, GoalMetric } from '../data/schema';
@@ -40,6 +42,14 @@ function source(metric: GoalMetric, today: string) {
       return { sql: 'SELECT date AS d, asleep_min AS v FROM sleep_nights WHERE asleep_min > 0', params: [] as string[] };
     case 'steps':
       return { sql: "SELECT date AS d, value AS v FROM measurements WHERE kind = 'steps' AND value > 0 AND date < ?", params: [today] };
+    case 'vigorous':
+      return { sql: "SELECT date AS d, value AS v FROM measurements WHERE kind = 'vigorous_min' AND value >= 0", params: [] as string[] };
+    case 'intensity':
+      return {
+        sql: `SELECT date AS d, SUM(CASE kind WHEN 'vigorous_min' THEN 2 * value ELSE value END) AS v
+              FROM measurements WHERE kind IN ('moderate_min', 'vigorous_min') GROUP BY date`,
+        params: [] as string[],
+      };
     case 'activity':
       // Golf also counts scorecard rounds (golf isn't always logged as an activity).
       return {
@@ -61,7 +71,7 @@ export async function weekly(db: SQLiteDatabase, goal: Pick<Goal, 'metric' | 'ta
   const first = addDays(mondayOf(), -7 * (weeks - 1));
   const src = source(goal.metric, today);
   const params = goal.metric === 'activity' ? [goal.activityType ?? '', first] : [...src.params, first];
-  const agg = goal.metric === 'activity' ? 'SUM(t.v)' : 'AVG(t.v)';
+  const agg = isSum(goal.metric) ? 'SUM(t.v)' : 'AVG(t.v)';
 
   const rows = await db.getAllAsync<{ week: string; value: number; n: number }>(
     `SELECT date(t.d, 'weekday 0', '-6 days') AS week, ${agg} AS value, COUNT(*) AS n
@@ -80,6 +90,9 @@ export async function weekly(db: SQLiteDatabase, goal: Pick<Goal, 'metric' | 'ta
   }
   return out;
 }
+
+/** Weekly totals (activity days, minutes) vs daily averages (sleep, steps). */
+const isSum = (m: GoalMetric) => m === 'activity' || m === 'vigorous' || m === 'intensity';
 
 export interface Suggestion {
   /** Average over the last 8 full weeks (minutes / steps / days per week) */
@@ -101,6 +114,15 @@ export async function suggestTarget(db: SQLiteDatabase, metric: GoalMetric, acti
       activityType ?? '', from, thisMonday,
     );
     baseline = (r?.days ?? 0) / 8;
+  } else if (metric === 'vigorous' || metric === 'intensity') {
+    // Average weekly total over the full weeks that have data.
+    const r = await db.getFirstAsync<{ a: number | null; n: number }>(
+      `SELECT AVG(ws) AS a, COUNT(*) AS n FROM (
+         SELECT date(t.d, 'weekday 0', '-6 days') AS week, SUM(t.v) AS ws
+         FROM (${src.sql}) AS t WHERE t.d >= ? AND t.d < ? GROUP BY week)`,
+      from, thisMonday,
+    );
+    baseline = r && r.n > 0 ? r.a : null;
   } else {
     const r = await db.getFirstAsync<{ a: number | null; n: number }>(
       `SELECT AVG(t.v) AS a, COUNT(*) AS n FROM (${src.sql}) AS t WHERE t.d >= ? AND t.d < ?`,
@@ -109,7 +131,7 @@ export async function suggestTarget(db: SQLiteDatabase, metric: GoalMetric, acti
     baseline = r && r.n > 0 ? r.a : null;
   }
 
-  const defaults: Record<GoalMetric, number> = { sleep: 7 * 60 + 30, steps: 8000, activity: 2 };
+  const defaults: Record<GoalMetric, number> = { sleep: 7 * 60 + 30, steps: 8000, activity: 2, vigorous: 30, intensity: 150 };
   if (baseline == null) return { baseline, target: defaults[metric] };
 
   switch (metric) {
@@ -119,6 +141,10 @@ export async function suggestTarget(db: SQLiteDatabase, metric: GoalMetric, acti
       return { baseline, target: Math.round((baseline + 500) / 250) * 250 };
     case 'activity': // one more day than you usually manage, at most 7
       return { baseline, target: Math.min(7, Math.max(1, Math.floor(baseline + 1e-9) + 1)) };
+    case 'vigorous': // +10 min (rounded to 5), and at least 30: e.g. two short hard sessions
+      return { baseline, target: Math.max(30, Math.round((baseline + 10) / 5) * 5) };
+    case 'intensity': // +20%, rounded to 10, at least 60
+      return { baseline, target: Math.max(60, Math.round((baseline * 1.2) / 10) * 10) };
   }
 }
 
@@ -128,6 +154,7 @@ export function formatGoalValue(metric: GoalMetric, v: number): string {
     return `${Math.floor(m / 60)}:${pad(m % 60)}`;
   }
   if (metric === 'steps') return Math.round(v).toLocaleString('en-US');
+  if (metric === 'vigorous' || metric === 'intensity') return `${Math.round(v)} min`;
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
@@ -137,5 +164,7 @@ export function describeGoal(g: Pick<Goal, 'metric' | 'target' | 'activityType'>
     case 'sleep': return `${formatGoalValue('sleep', g.target)} asleep per night (weekly average)`;
     case 'steps': return `${formatGoalValue('steps', g.target)} steps per day (weekly average)`;
     case 'activity': return `${g.activityType} on ${g.target} ${g.target === 1 ? 'day' : 'days'} a week`;
+    case 'vigorous': return `${g.target} vigorous minutes a week (pulse up, any sport)`;
+    case 'intensity': return `${g.target} intensity minutes a week (vigorous counts double)`;
   }
 }

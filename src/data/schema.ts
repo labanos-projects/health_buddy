@@ -63,9 +63,11 @@ export type GoalStatus = 'active' | 'done' | 'dropped';
  * What a goal tracks automatically. null = a free-text goal (no tracking).
  * - sleep:    average minutes asleep per night in a week >= target
  * - steps:    average steps per day in a week >= target
- * - activity: number of activities of `activityType` in a week >= target
+ * - activity: number of days with an activity of `activityType` in a week >= target
+ * - vigorous: minutes with the pulse in the vigorous zone in a week >= target (any sport)
+ * - intensity: moderate + 2 x vigorous minutes in a week >= target (Garmin's / WHO's 150-minute measure)
  */
-export type GoalMetric = 'sleep' | 'steps' | 'activity';
+export type GoalMetric = 'sleep' | 'steps' | 'activity' | 'vigorous' | 'intensity';
 
 export interface Goal extends BaseRow {
   title: string;
