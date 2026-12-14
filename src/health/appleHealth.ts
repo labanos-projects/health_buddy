@@ -15,6 +15,7 @@ import {
   isHealthDataAvailable,
   queryCategorySamples,
   queryQuantitySamples,
+  queryStatisticsForQuantity,
   queryWorkoutSamples,
   requestAuthorization,
 } from '@kingstinct/react-native-healthkit';
@@ -34,6 +35,7 @@ const READ_TYPES = [
   'HKQuantityTypeIdentifierBodyMass',
   'HKQuantityTypeIdentifierRestingHeartRate',
   'HKQuantityTypeIdentifierVO2Max',
+  'HKQuantityTypeIdentifierHeartRate',
 ] as const;
 
 export function appleHealthAvailable(): boolean {
@@ -168,6 +170,22 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     unit,
     origin: originOf(s),
   }));
+
+  // Average heart rate per workout, from whatever watch wrote heart-rate samples (Garmin, Apple Watch, …).
+  for (const a of activityRows) {
+    const w = workouts.find((x) => x.uuid === a.id);
+    if (!w) continue;
+    try {
+      const st = await queryStatisticsForQuantity('HKQuantityTypeIdentifierHeartRate', ['discreteAverage'], {
+        unit: 'count/min',
+        filter: { date: { startDate: w.startDate, endDate: w.endDate } },
+      });
+      const avg = st.averageQuantity?.quantity;
+      if (avg && avg > 30) a.avgHr = Math.round(avg);
+    } catch {
+      // no heart-rate data for this workout
+    }
+  }
 
   const sleepRows = await buildSleepNights(sleepSamples, now, (date) => stableId(`apple_health:sleep:${date}`));
 

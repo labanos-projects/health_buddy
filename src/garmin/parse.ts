@@ -103,6 +103,7 @@ export class GarminExportParser {
         distanceKm: a.distance ? Math.round(a.distance / 1000) / 100 : null, // cm -> km, 2 decimals
         note: a.name && a.name !== typeKey ? String(a.name) : null,
         startAt: new Date(begin).toISOString(),
+        avgHr: a.avgHr > 0 ? Math.round(a.avgHr) : null,
       });
     }
   }

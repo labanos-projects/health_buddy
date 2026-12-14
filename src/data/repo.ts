@@ -15,7 +15,7 @@ export const today = () => {
 type ActivityRow = {
   id: string; created_at: string; updated_at: string; source: Source;
   date: string; type: string; duration_min: number | null; distance_km: number | null; note: string | null;
-  origin: string | null; start_at: string | null;
+  origin: string | null; start_at: string | null; avg_hr: number | null;
 };
 type MeasurementRow = {
   id: string; created_at: string; updated_at: string; source: Source;
@@ -30,7 +30,7 @@ type GoalRow = {
 const toActivity = (r: ActivityRow): Activity => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
   date: r.date, type: r.type, durationMin: r.duration_min, distanceKm: r.distance_km, note: r.note,
-  origin: r.origin, startAt: r.start_at,
+  origin: r.origin, startAt: r.start_at, avgHr: r.avg_hr,
 });
 const toMeasurement = (r: MeasurementRow): Measurement => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
@@ -61,10 +61,10 @@ export async function addActivity(db: SQLiteDatabase, a: NewActivity): Promise<A
 export async function upsertActivity(db: SQLiteDatabase, a: Activity) {
   await db.runAsync(
     `INSERT OR REPLACE INTO activities
-     (id, created_at, updated_at, source, date, type, duration_min, distance_km, note, origin, start_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, created_at, updated_at, source, date, type, duration_min, distance_km, note, origin, start_at, avg_hr)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     a.id, a.createdAt, a.updatedAt, a.source, a.date, a.type, a.durationMin, a.distanceKm, a.note,
-    a.origin ?? null, a.startAt ?? null,
+    a.origin ?? null, a.startAt ?? null, a.avgHr ?? null,
   );
 }
 
@@ -95,7 +95,14 @@ export async function findDuplicateActivity(db: SQLiteDatabase, a: Activity): Pr
 
 /** Inserts/updates an imported activity unless the same workout is already there from another source. */
 export async function upsertImportedActivity(db: SQLiteDatabase, a: Activity): Promise<boolean> {
-  if (await findDuplicateActivity(db, a)) return false;
+  const dup = await findDuplicateActivity(db, a);
+  if (dup) {
+    // Same workout from another source: keep the existing row, but fill in a heart rate it lacks.
+    if (a.avgHr != null) {
+      await db.runAsync('UPDATE activities SET avg_hr = ? WHERE id = ? AND avg_hr IS NULL', a.avgHr, dup);
+    }
+    return false;
+  }
   await upsertActivity(db, a);
   return true;
 }
@@ -318,4 +325,15 @@ export async function frequentActivityTypes(db: SQLiteDatabase, limit = 8): Prom
     d.toISOString().slice(0, 10), limit,
   );
   return rows.map((r) => r.type);
+}
+
+// ---------- profile (stored as app state; included nowhere else) ----------
+
+export async function getBirthYear(db: SQLiteDatabase): Promise<number | null> {
+  const v = await getMeta(db, 'profile.birthYear');
+  return v ? Number(v) : null;
+}
+
+export async function setBirthYear(db: SQLiteDatabase, year: number) {
+  await setMeta(db, 'profile.birthYear', String(year));
 }

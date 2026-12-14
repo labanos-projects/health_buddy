@@ -31,6 +31,8 @@ export interface Activity extends BaseRow {
   origin?: string | null;
   /** Exact start time (ISO, UTC) when known. Used to spot the same workout arriving from two sources. */
   startAt?: string | null;
+  /** Average heart rate during the activity (bpm), when known */
+  avgHr?: number | null;
 }
 
 /** A single body measurement such as weight, resting HR or VO2max */
@@ -64,10 +66,10 @@ export type GoalStatus = 'active' | 'done' | 'dropped';
  * - sleep:    average minutes asleep per night in a week >= target
  * - steps:    average steps per day in a week >= target
  * - activity: number of days with an activity of `activityType` in a week >= target
- * - vigorous: minutes with the pulse in the vigorous zone in a week >= target (any sport)
- * - intensity: moderate + 2 x vigorous minutes in a week >= target (Garmin's / WHO's 150-minute measure)
+ * - pulse:    minutes of activities whose average heart rate is >= 70% of max (220 - age), any sport
+ * - vigorous / intensity: Garmin intensity minutes (kept for goals created in 0.7.0; not offered for new goals)
  */
-export type GoalMetric = 'sleep' | 'steps' | 'activity' | 'vigorous' | 'intensity';
+export type GoalMetric = 'sleep' | 'steps' | 'activity' | 'pulse' | 'vigorous' | 'intensity';
 
 export interface Goal extends BaseRow {
   title: string;
@@ -202,6 +204,12 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE goals ADD COLUMN metric TEXT;
   ALTER TABLE goals ADD COLUMN target REAL;
   ALTER TABLE goals ADD COLUMN activity_type TEXT;
+  `,
+  // 5: average heart rate per activity (for "pulse up" goals)
+  `
+  ALTER TABLE activities ADD COLUMN avg_hr REAL;
+  -- Re-read Apple Health once so workouts get their average heart rate.
+  DELETE FROM meta WHERE key = 'appleHealth.lastSync';
   `,
 ];
 

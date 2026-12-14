@@ -231,6 +231,7 @@ def main():
                 "distanceKm": round(dist / 1000, 2) if dist else None,
                 "note": name if name and name != type_key else None,
                 "startAt": start_at,
+                "avgHr": round(x["averageHR"]) if num(x.get("averageHR")) else None,
             })
         print(f"activities: {len(activities)}", end="\r")
         if len(page) < 100:
