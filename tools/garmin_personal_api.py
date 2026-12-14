@@ -112,7 +112,8 @@ def http(method: str, url: str, headers: dict, data: bytes | None = None):
 
 
 def get_token(key: str) -> str:
-    resp = http("POST", TOKEN_URL, {"Authorization": f"ApiKey {key}"})
+    # The token comes back as plain text (a JWT), not JSON, so accept anything here.
+    resp = http("POST", TOKEN_URL, {"Authorization": f"ApiKey {key}", "Accept": "*/*"})
     if isinstance(resp, dict):
         for k in ("access_token", "accessToken", "token"):
             if resp.get(k):
