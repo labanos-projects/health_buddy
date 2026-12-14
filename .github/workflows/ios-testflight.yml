@@ -64,17 +64,18 @@ jobs:
       # in /Applications. Uses DEVELOPER_DIR instead of `sudo xcode-select`, so it works on a self-hosted Mac too.
       - name: Select Xcode 26
         run: |
-          is26() { case "$("$1/usr/bin/xcodebuild" -version 2>/dev/null | head -1)" in "Xcode 26"*) return 0;; esac; return 1; }
-          DEV=$(xcode-select -p)
-          if ! is26 "$DEV"; then
-            DEV=""
-            for app in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -rV); do
-              if is26 "$app/Contents/Developer"; then DEV="$app/Contents/Developer"; break; fi
-            done
-          fi
-          [ -n "$DEV" ] || { echo "::error::No Xcode 26 found on this machine"; exit 1; }
+          ver() { "$1/usr/bin/xcodebuild" -version 2>&1 | head -1 || true; }
+          echo "xcode-select -p: $(xcode-select -p)"
+          echo "  -> $(ver "$(xcode-select -p)")"
+          DEV=""
+          for cand in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
+            [ -x "$cand/usr/bin/xcodebuild" ] || continue
+            v=$(ver "$cand"); echo "found: $cand -> $v"
+            case "$v" in "Xcode 26"*) DEV="$cand"; break;; esac
+          done
+          [ -n "$DEV" ] || { echo "::error::No Xcode 26 found on this machine (see the lines above)"; exit 1; }
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          echo "Using $DEV"
           command -v pod >/dev/null || { echo "::error::CocoaPods missing — brew install cocoapods"; exit 1; }
 
       - uses: actions/setup-node@v4
