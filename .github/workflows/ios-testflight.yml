@@ -62,7 +62,7 @@ jobs:
 
       # App Store uploads need the Xcode 26 SDK. Use the active Xcode if it is 26, otherwise the newest Xcode 26
       # in /Applications. Uses DEVELOPER_DIR instead of `sudo xcode-select`, so it works on a self-hosted Mac too.
-      - name: Select Xcode 26
+      - name: Select Xcode (26 or newer)
         run: |
           ver() { "$1/usr/bin/xcodebuild" -version 2>&1 | head -1 || true; }
           echo "xcode-select -p: $(xcode-select -p)"
@@ -71,9 +71,10 @@ jobs:
           for cand in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
             [ -x "$cand/usr/bin/xcodebuild" ] || continue
             v=$(ver "$cand"); echo "found: $cand -> $v"
-            case "$v" in "Xcode 26"*) DEV="$cand"; break;; esac
+            major=$(echo "$v" | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p')
+            if [ -n "$major" ] && [ "$major" -ge 26 ]; then DEV="$cand"; break; fi
           done
-          [ -n "$DEV" ] || { echo "::error::No Xcode 26 found on this machine (see the lines above)"; exit 1; }
+          [ -n "$DEV" ] || { echo "::error::No Xcode 26 or newer found on this machine (see the lines above)"; exit 1; }
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
           echo "Using $DEV"
           command -v pod >/dev/null || { echo "::error::CocoaPods missing — brew install cocoapods"; exit 1; }
