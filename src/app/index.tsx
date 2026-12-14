@@ -5,6 +5,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { addActivity, addMeasurement, deleteActivity, listActivities, listGolfRounds, listMeasurements, listSleep, today } from '../data/repo';
 import type { Activity, GolfRound, Measurement, SleepNight } from '../data/schema';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
+import { autoBackup } from '../backup/icloud';
 import { s } from '../ui/theme';
 
 const QUICK_TYPES = ['gym', 'running', 'golf', 'walk', 'cycling', 'soccer'];
@@ -47,6 +48,7 @@ export default function LogScreen() {
   }, [db]);
 
   const autoSync = useCallback(async () => {
+    await autoBackup(db); // at most once a day, only if turned on; quiet
     if (!appleHealthAvailable()) return;
     const last = await getLastSync(db);
     if (!last || Date.now() - new Date(last).getTime() < AUTO_SYNC_MS) return;

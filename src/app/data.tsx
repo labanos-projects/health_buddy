@@ -1,17 +1,23 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { counts, deleteEverything } from '../data/repo';
 import { exportAndShare, pickAndImport } from '../data/exportImport';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { importGarminExport, pickGarminExport } from '../garmin/importGarmin';
+import { backupNow, getBackupSettings, iCloudAvailable, listBackups, restoreBackup, setAutoBackup } from '../backup/icloud';
 import { colors, s } from '../ui/theme';
 
 export default function MyDataScreen() {
   const db = useSQLiteContext();
   const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0, golf: 0 });
   const [garminStatus, setGarminStatus] = useState<string | null>(null);
+  const [cloud, setCloud] = useState(false);
+  const [autoBackup, setAutoBackupState] = useState(false);
+  const [lastBackup, setLastBackup] = useState<string | null>(null);
+  const [backups, setBackups] = useState<string[]>([]);
+  const [backupBusy, setBackupBusy] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const healthAvailable = appleHealthAvailable();
@@ -19,6 +25,14 @@ export default function MyDataScreen() {
   const load = useCallback(async () => {
     setC(await counts(db));
     setLastSync(await getLastSync(db));
+    const b = await getBackupSettings(db);
+    setAutoBackupState(b.enabled);
+    setLastBackup(b.last);
+    const ok = await iCloudAvailable();
+    setCloud(ok);
+    if (ok) {
+      try { setBackups(await listBackups()); } catch { setBackups([]); }
+    }
   }, [db]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -57,6 +71,54 @@ export default function MyDataScreen() {
       setGarminStatus(null);
     }
   }
+
+  async function onToggleAutoBackup(on: boolean) {
+    setAutoBackupState(on);
+    await setAutoBackup(db, on);
+    if (on && !lastBackup) onBackupNow();
+  }
+
+  async function onBackupNow() {
+    setBackupBusy('Backing up…');
+    try {
+      const r = await backupNow(db);
+      Alert.alert('Backed up to iCloud', `${r.file}\n${(r.bytes / 1e6).toFixed(1)} MB`);
+      load();
+    } catch (e) {
+      Alert.alert('Backup failed', String((e as Error).message ?? e));
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
+  function onRestore() {
+    const file = backups[0];
+    if (!file) return;
+    Alert.alert(
+      'Restore from iCloud?',
+      `Restores ${file}. Data already on this phone is kept; nothing is deleted.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Restore',
+          onPress: async () => {
+            setBackupBusy('Restoring…');
+            try {
+              const r = await restoreBackup(db, file);
+              Alert.alert('Restored', `${r.added} added, ${r.updated} updated, ${r.skipped} unchanged.`);
+              load();
+            } catch (e) {
+              Alert.alert('Restore failed', String((e as Error).message ?? e));
+            } finally {
+              setBackupBusy(null);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  const emptyPhone = c.activities + c.measurements + c.sleep + c.golf + c.goals === 0;
 
   async function onExport() {
     try {
@@ -116,6 +178,36 @@ export default function MyDataScreen() {
               <Text style={s.buttonText}>{lastSync ? 'Sync now' : 'Connect Apple Health'}</Text>
             )}
           </Pressable>
+        </View>
+      )}
+
+      {cloud && (
+        <View style={[s.card, emptyPhone && backups.length > 0 && { borderColor: colors.accent, borderWidth: 2 }]}>
+          <Text style={s.h2}>iCloud backup</Text>
+          <Text style={s.text}>
+            A copy of all your data in your own iCloud Drive (Files → iCloud Drive → health-buddy → Backups). Only you can see
+            it. On a new phone, restore it here.
+          </Text>
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={s.text}>Back up automatically (daily)</Text>
+            <Switch value={autoBackup} onValueChange={onToggleAutoBackup} />
+          </View>
+          <Text style={s.muted}>
+            {lastBackup ? `Last backup: ${new Date(lastBackup).toLocaleString()}` : 'No backup from this phone yet.'}
+            {backups.length ? `  ·  ${backups.length} in iCloud, newest ${backups[0].slice(20, 30)}` : ''}
+          </Text>
+          <Pressable style={[s.button, backupBusy != null && { opacity: 0.6 }]} onPress={onBackupNow} disabled={backupBusy != null}>
+            {backupBusy ? (
+              <View style={s.row}><ActivityIndicator color="#fff" /><Text style={s.buttonText}>{backupBusy}</Text></View>
+            ) : (
+              <Text style={s.buttonText}>Back up now</Text>
+            )}
+          </Pressable>
+          {backups.length > 0 && (
+            <Pressable style={s.buttonOutline} onPress={onRestore} disabled={backupBusy != null}>
+              <Text style={s.buttonOutlineText}>Restore from latest backup</Text>
+            </Pressable>
+          )}
         </View>
       )}
 

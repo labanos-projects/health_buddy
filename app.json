@@ -2,7 +2,7 @@
   "expo": {
     "name": "Health Buddy",
     "slug": "health-buddy",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -27,6 +27,12 @@
           "NSHealthShareUsageDescription": "Health Buddy reads your workouts, sleep, weight, resting heart rate and VO2max to show your history and progress. The data stays on your phone.",
           "NSHealthUpdateUsageDescription": "Health Buddy only reads from Apple Health and does not write to it. If a future version can save data to Apple Health, it will ask you first.",
           "background": false
+        }
+      ],
+      [
+        "react-native-cloud-storage",
+        {
+          "iCloudContainerEnvironment": "Production"
         }
       ]
     ],

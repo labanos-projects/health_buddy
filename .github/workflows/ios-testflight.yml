@@ -184,7 +184,7 @@ jobs:
           APP=$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)
           codesign -d --entitlements - --xml "$APP" > "$RUNNER_TEMP/ent.plist" 2>/dev/null
           plutil -p "$RUNNER_TEMP/ent.plist"
-          for key in com.apple.developer.healthkit; do
+          for key in com.apple.developer.healthkit com.apple.developer.icloud-container-identifiers com.apple.developer.ubiquity-container-identifiers; do
             /usr/libexec/PlistBuddy -c "Print :$key" "$RUNNER_TEMP/ent.plist" >/dev/null 2>&1 \
               || { echo "::error::Signed app is missing entitlement $key — not uploading"; exit 1; }
           done
