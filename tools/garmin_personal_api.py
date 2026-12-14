@@ -28,9 +28,7 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 BASE = "https://personal.connectapi.garmin.com"
 TOKEN_URL = BASE + "/personalapitoken-service/personal-api/personal-api-key/token"
@@ -75,18 +73,30 @@ def read_key(item: str) -> str:
 
 
 def http(method: str, url: str, headers: dict, data: bytes | None = None):
-    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": UA, "Accept": "application/json", **headers})
+    """HTTP via macOS's curl: the Python that ships with Apple's command-line tools links an old LibreSSL
+    without TLS 1.3, which Garmin requires. Headers go to curl on stdin, so the key/token never appear in
+    the process list."""
+    cfg = "".join(f'header = "{k}: {v}"\n' for k, v in {"User-Agent": UA, "Accept": "application/json", **headers}.items())
     for attempt in range(4):
+        cmd = ["curl", "-sS", "--max-time", "60", "-K", "-", "-X", method, "-w", "\n%{http_code}", url]
+        if data is not None:
+            cmd += ["--data-binary", data.decode() if data else ""]
+        p = subprocess.run(cmd, input=cfg, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise SystemExit(f"{method} {url.split('?')[0]} failed: {p.stderr.strip()[:300]}")
+        body, _, code = p.stdout.rpartition("\n")
+        code = int(code or 0)
+        if code == 429 and attempt < 3:
+            time.sleep(10 * (attempt + 1))
+            continue
+        if code >= 400:
+            raise SystemExit(f"{method} {url.split('?')[0]} -> HTTP {code}: {body[:300]}")
+        if not body.strip():
+            return None
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read()
-                return json.loads(body) if body else None
-        except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 3:
-                time.sleep(10 * (attempt + 1))
-                continue
-            detail = e.read()[:300].decode(errors="replace")
-            raise SystemExit(f"{method} {url.split('?')[0]} -> HTTP {e.code}: {detail}")
+            return json.loads(body)
+        except json.JSONDecodeError:
+            return body.strip()
     raise SystemExit("Too many retries (rate limited).")
 
 
