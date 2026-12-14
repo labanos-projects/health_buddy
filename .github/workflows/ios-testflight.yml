@@ -18,6 +18,12 @@ name: iOS build → TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner (switch if GitHub has no capacity for the default)
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15]
   push:
     tags: ['ios-v*']
 
@@ -30,7 +36,7 @@ env:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -52,7 +58,14 @@ jobs:
           [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
           [ "$HAS_P8" = "true" ]  || missing="$missing ASC_KEY_P8"
           if [ -n "$missing" ]; then echo "::error::Missing:$missing — see the comment at the top of ios-testflight.yml"; exit 1; fi
+
+      # App Store uploads need the Xcode 26 SDK. Pick the newest Xcode 26 on the runner (older images may default to 16).
+      - name: Select Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 26' || { echo "::error::No Xcode 26 on this runner — use macos-26"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
