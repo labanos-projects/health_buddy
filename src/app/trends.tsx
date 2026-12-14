@@ -95,7 +95,7 @@ export default function TrendsScreen() {
         <View style={s.card}>
           <Text style={s.text}>
             No {metric === 'sleep' ? 'sleep' : 'step'} data yet. Connect Apple Health or import your Garmin history under
-            My data.
+            More.
           </Text>
         </View>
       ) : (

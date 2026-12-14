@@ -15,7 +15,7 @@ holds it. See [docs/PRIVACY.md](docs/PRIVACY.md) for the principles and [docs/RO
 ## Structure
 
 ```
-src/app/          screens (Expo Router): Log, Goals, My data
+src/app/          screens (Expo Router): tabs Overview, Trends, Goals, More (stack: log, health, garmin, backup, data)
 src/data/schema.ts  types + SQLite migrations (append-only)
 src/data/db.ts      opens/migrates the database
 src/data/repo.ts    reads/writes

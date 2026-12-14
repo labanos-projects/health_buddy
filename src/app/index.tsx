@@ -1,50 +1,79 @@
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { addActivity, addMeasurement, deleteActivity, listActivities, listGolfRounds, listMeasurements, listSleep, today } from '../data/repo';
-import type { Activity, GolfRound, Measurement, SleepNight } from '../data/schema';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import {
+  getBirthYear, listActivities, listGoals, listGolfRounds, listMeasurements, listSleep,
+} from '../data/repo';
+import type { Activity, Goal, GolfRound, Measurement, SleepNight } from '../data/schema';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { autoBackup } from '../backup/icloud';
-import { s } from '../ui/theme';
-
-const QUICK_TYPES = ['gym', 'running', 'golf', 'walk', 'cycling', 'soccer'];
+import { describeGoal, formatGoalValue, mondayOf, weekly } from '../goals/progress';
+import { Meter } from '../components/Meter';
+import { dayLabel, hm, originLabel, thousands } from '../ui/format';
+import { colors, s } from '../ui/theme';
 
 /** Re-sync Apple Health quietly when the app opens, at most this often (only once it has been connected). */
 const AUTO_SYNC_MS = 30 * 60_000;
 
-const hm = (min: number | null) => (min == null ? '–' : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}`);
-const originLabel = (o?: string | null) => (!o ? '' : o === 'Connect' || o === 'Garmin export' ? ' · Garmin' : ` · ${o}`);
+type IconName = keyof typeof Ionicons.glyphMap;
 
-const num = (v: string) => {
-  const n = parseFloat(v.replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
-};
+function Tile({ icon, label, value, sub, onPress }: { icon: IconName; label: string; value: string; sub?: string; onPress?: () => void }) {
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} style={[s.card, { flexBasis: '47%', flexGrow: 1, gap: 2, padding: 12 }]}>
+      <View style={[s.row, { gap: 6 }]}>
+        <Ionicons name={icon} size={16} color={colors.accent} />
+        <Text style={s.muted}>{label}</Text>
+      </View>
+      <Text style={{ fontSize: 24, fontWeight: '600', color: colors.text }}>{value}</Text>
+      {sub ? <Text style={s.muted}>{sub}</Text> : null}
+    </Pressable>
+  );
+}
 
-export default function LogScreen() {
+interface GoalWeek { goal: Goal; value: number }
+
+export default function OverviewScreen() {
   const db = useSQLiteContext();
-  const [activities, setActivities] = useState<Activity[]>([]);
-  const [latestWeight, setLatestWeight] = useState<Measurement | null>(null);
-  const [latestRhr, setLatestRhr] = useState<Measurement | null>(null);
-  const [latestVo2, setLatestVo2] = useState<Measurement | null>(null);
-  const [lastNight, setLastNight] = useState<SleepNight | null>(null);
-  const [golf, setGolf] = useState<GolfRound[]>([]);
+  const router = useRouter();
+  const [night, setNight] = useState<SleepNight | null>(null);
   const [steps, setSteps] = useState<Measurement[]>([]);
-
-  const [type, setType] = useState('gym');
-  const [minutes, setMinutes] = useState('');
-  const [km, setKm] = useState('');
-  const [note, setNote] = useState('');
-  const [weight, setWeight] = useState('');
+  const [rhr, setRhr] = useState<Measurement | null>(null);
+  const [vo2, setVo2] = useState<Measurement | null>(null);
+  const [pulseWeek, setPulseWeek] = useState<number | null>(null);
+  const [goals, setGoals] = useState<GoalWeek[]>([]);
+  const [recent, setRecent] = useState<Activity[]>([]);
+  const [golf, setGolf] = useState<GolfRound | null>(null);
+  const [lastSync, setLastSync] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
-    setActivities(await listActivities(db, 50));
-    setLatestWeight((await listMeasurements(db, 'weight'))[0] ?? null);
-    setLatestRhr((await listMeasurements(db, 'resting_hr'))[0] ?? null);
-    setLatestVo2((await listMeasurements(db, 'vo2max'))[0] ?? null);
-    setLastNight((await listSleep(db, 1))[0] ?? null);
-    setGolf(await listGolfRounds(db, 5));
+    const by = await getBirthYear(db);
+    setNight((await listSleep(db, 1))[0] ?? null);
     setSteps(await listMeasurements(db, 'steps', 7));
+    setRhr((await listMeasurements(db, 'resting_hr', 1))[0] ?? null);
+    setVo2((await listMeasurements(db, 'vo2max', 1))[0] ?? null);
+    setRecent(await listActivities(db, 5));
+    setGolf((await listGolfRounds(db, 1))[0] ?? null);
+    setLastSync(await getLastSync(db));
+
+    const thisWeek = mondayOf();
+    if (by) {
+      const w = await weekly(db, { metric: 'pulse', target: 0, activityType: null }, 1, by);
+      setPulseWeek(w.find((x) => x.week === thisWeek)?.value ?? 0);
+    } else {
+      setPulseWeek(null);
+    }
+
+    const active = (await listGoals(db)).filter((g) => g.status === 'active' && g.metric && g.target != null);
+    const rows: GoalWeek[] = [];
+    for (const g of active) {
+      const w = await weekly(db, g, 1, by);
+      rows.push({ goal: g, value: w.find((x) => x.week === thisWeek)?.value ?? 0 });
+    }
+    setGoals(rows);
+    setLoaded(true);
   }, [db]);
 
   const autoSync = useCallback(async () => {
@@ -56,116 +85,107 @@ export default function LogScreen() {
       await syncAppleHealth(db);
       load();
     } catch {
-      // Quiet background refresh; the "My data" tab shows errors when syncing by hand.
+      // Quiet background refresh; More → Apple Health shows errors when syncing by hand.
     }
   }, [db, load]);
 
   useFocusEffect(useCallback(() => { load(); autoSync(); }, [load, autoSync]));
 
-  async function saveActivity() {
-    if (!type.trim()) return;
-    await addActivity(db, { date: today(), type, durationMin: num(minutes), distanceKm: num(km), note });
-    setMinutes(''); setKm(''); setNote('');
-    load();
-  }
+  const stepsAvg = steps.length ? steps.reduce((t, m) => t + m.value, 0) / steps.length : null;
+  const empty = loaded && !night && !steps.length && !recent.length && !golf;
 
-  async function saveWeight() {
-    const v = num(weight);
-    if (v == null) return;
-    await addMeasurement(db, { date: today(), kind: 'weight', value: v, unit: 'kg' });
-    setWeight('');
-    load();
-  }
-
-  function confirmDelete(a: Activity) {
-    Alert.alert('Delete activity?', `${a.type} on ${a.date}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { await deleteActivity(db, a.id); load(); } },
-    ]);
+  if (empty) {
+    return (
+      <ScrollView style={s.screen} contentContainerStyle={s.content}>
+        <View style={s.card}>
+          <Text style={s.h2}>Welcome to Health Buddy</Text>
+          <Text style={s.text}>
+            Bring in your data to get started. It stays on this phone.
+          </Text>
+          {appleHealthAvailable() && (
+            <Pressable style={s.button} onPress={() => router.push('/more/health')}>
+              <Text style={s.buttonText}>Connect Apple Health</Text>
+            </Pressable>
+          )}
+          <Pressable style={s.buttonOutline} onPress={() => router.push('/more/garmin')}>
+            <Text style={s.buttonOutlineText}>Import Garmin history</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    );
   }
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-      {(lastNight || latestRhr || latestVo2 || steps.length > 0) && (
-        <View style={s.card}>
-          <Text style={s.h2}>Latest</Text>
-          {lastNight && (
-            <Text style={s.text}>
-              Sleep {lastNight.date}: {hm(lastNight.asleepMin)}
-              {lastNight.deepMin != null ? `  (deep ${hm(lastNight.deepMin)}, REM ${hm(lastNight.remMin)})` : ''}
-            </Text>
-          )}
-          {steps.length > 0 && (
-            <Text style={s.text}>
-              Steps {steps[0].date}: {steps[0].value.toLocaleString()}
-              {steps.length > 1
-                ? `  (7-day avg ${Math.round(steps.reduce((t, m) => t + m.value, 0) / steps.length).toLocaleString()})`
-                : ''}
-            </Text>
-          )}
-          {latestRhr && <Text style={s.text}>Resting HR: {latestRhr.value} bpm ({latestRhr.date})</Text>}
-          {latestVo2 && <Text style={s.text}>VO2max: {latestVo2.value} ({latestVo2.date})</Text>}
-        </View>
-      )}
-
-      {golf.length > 0 && (
-        <View style={s.card}>
-          <Text style={s.h2}>Recent golf</Text>
-          {golf.map((g) => (
-            <Text key={g.id} style={s.text}>
-              {g.date} · {g.course ?? 'Unknown course'} · {g.strokes ?? '–'} strokes
-              {g.stableford != null ? ` · ${g.stableford} pts` : ''}
-              {g.holes !== 18 ? ` (${g.holes} holes)` : ''}
-            </Text>
-          ))}
-        </View>
-      )}
+    <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      <View style={[s.row, { flexWrap: 'wrap', alignItems: 'stretch' }]}>
+        <Tile icon="moon-outline" label={night ? `Sleep · ${dayLabel(night.date)}` : 'Sleep'}
+          value={night ? hm(night.asleepMin) : '–'}
+          sub={night?.deepMin != null ? `deep ${hm(night.deepMin)} · REM ${hm(night.remMin)}` : undefined}
+          onPress={() => router.push('/trends')} />
+        <Tile icon="footsteps-outline" label={steps[0] ? `Steps · ${dayLabel(steps[0].date)}` : 'Steps'}
+          value={steps[0] ? thousands(steps[0].value) : '–'}
+          sub={stepsAvg != null ? `7-day avg ${thousands(stepsAvg)}` : undefined}
+          onPress={() => router.push('/trends')} />
+        <Tile icon="pulse-outline" label="Pulse up this week"
+          value={pulseWeek != null ? `${Math.round(pulseWeek)} min` : '–'}
+          sub={pulseWeek == null ? 'Set a Pulse up goal' : undefined}
+          onPress={() => router.push('/goals')} />
+        <Tile icon="heart-outline" label="Resting pulse"
+          value={rhr ? `${rhr.value} bpm` : '–'}
+          sub={[rhr ? dayLabel(rhr.date) : null, vo2 ? `VO2max ${vo2.value}` : null].filter(Boolean).join(' · ') || undefined} />
+      </View>
 
       <View style={s.card}>
-        <Text style={s.h2}>Log today's activity</Text>
-        <View style={[s.row, { flexWrap: 'wrap' }]}>
-          {QUICK_TYPES.map((t) => (
-            <Pressable key={t} onPress={() => setType(t)} style={[s.chip, type === t && s.chipActive]}>
-              <Text style={[s.text, type === t && { color: '#fff' }]}>{t}</Text>
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={s.h2}>This week</Text>
+          <Pressable onPress={() => router.push('/goals')}><Text style={[s.muted, { color: colors.accent }]}>Goals ›</Text></Pressable>
+        </View>
+        {goals.length === 0 && <Text style={s.muted}>No goals yet. Set one under Goals, and its progress shows here.</Text>}
+        {goals.map(({ goal, value }) => {
+          const m = goal.metric!;
+          return (
+            <Pressable key={goal.id} onPress={() => router.push('/goals')} style={{ gap: 4 }}>
+              <View style={[s.row, { justifyContent: 'space-between' }]}>
+                <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{goal.title || describeGoal(goal)}</Text>
+                <Text style={[s.text, { fontVariant: ['tabular-nums'] }]}>
+                  {formatGoalValue(m, value)} / {formatGoalValue(m, goal.target!)}
+                </Text>
+              </View>
+              <Meter fraction={value / goal.target!} />
             </Pressable>
-          ))}
-        </View>
-        <TextInput style={s.input} value={type} onChangeText={setType} placeholder="Type (e.g. yoga)" autoCapitalize="none" />
-        <View style={s.row}>
-          <TextInput style={[s.input, { flex: 1 }]} value={minutes} onChangeText={setMinutes} placeholder="Minutes" keyboardType="decimal-pad" />
-          <TextInput style={[s.input, { flex: 1 }]} value={km} onChangeText={setKm} placeholder="Km (optional)" keyboardType="decimal-pad" />
-        </View>
-        <TextInput style={s.input} value={note} onChangeText={setNote} placeholder="Note (optional)" />
-        <Pressable style={s.button} onPress={saveActivity}><Text style={s.buttonText}>Save activity</Text></Pressable>
+          );
+        })}
       </View>
 
       <View style={s.card}>
-        <Text style={s.h2}>Weight</Text>
-        {latestWeight && (
-          <Text style={s.muted}>Last: {latestWeight.value} kg on {latestWeight.date}</Text>
-        )}
-        <View style={s.row}>
-          <TextInput style={[s.input, { flex: 1 }]} value={weight} onChangeText={setWeight} placeholder="kg" keyboardType="decimal-pad" />
-          <Pressable style={s.buttonOutline} onPress={saveWeight}><Text style={s.buttonOutlineText}>Save</Text></Pressable>
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={s.h2}>Recent activity</Text>
+          <Pressable onPress={() => router.push('/more/log')}><Text style={[s.muted, { color: colors.accent }]}>+ Log</Text></Pressable>
         </View>
-      </View>
-
-      <View style={s.card}>
-        <Text style={s.h2}>Recent</Text>
-        {activities.length === 0 && <Text style={s.muted}>Nothing logged yet.</Text>}
-        {activities.map((a) => (
-          <Pressable key={a.id} onLongPress={() => confirmDelete(a)}>
-            <Text style={s.text}>
-              {a.date} · {a.type}
-              {a.durationMin != null ? ` · ${a.durationMin} min` : ''}
-              {a.distanceKm != null ? ` · ${a.distanceKm} km` : ''}
-              {originLabel(a.origin)}
-            </Text>
-            {a.note ? <Text style={s.muted}>{a.note}</Text> : null}
-          </Pressable>
+        {recent.map((a) => (
+          <Text key={a.id} style={s.text}>
+            {dayLabel(a.date)} · {a.type}
+            {a.durationMin != null ? ` · ${Math.round(a.durationMin)} min` : ''}
+            {a.distanceKm != null ? ` · ${a.distanceKm} km` : ''}
+            {a.avgHr != null ? ` · ♥ ${a.avgHr}` : ''}
+            {originLabel(a.origin)}
+          </Text>
         ))}
-        {activities.length > 0 && <Text style={s.muted}>Long-press an entry to delete it.</Text>}
+        {golf && (
+          <Text style={s.text}>
+            Last golf: {dayLabel(golf.date)} · {golf.course ?? 'unknown course'} · {golf.strokes ?? '–'} strokes
+            {golf.stableford != null ? ` · ${golf.stableford} pts` : ''}
+          </Text>
+        )}
       </View>
+
+      {appleHealthAvailable() && (
+        <Pressable onPress={() => router.push('/more/health')}>
+          <Text style={s.muted}>
+            {lastSync ? `Apple Health synced ${new Date(lastSync).toLocaleString()}` : 'Apple Health not connected'} ›
+          </Text>
+        </Pressable>
+      )}
     </ScrollView>
   );
 }

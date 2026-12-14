@@ -76,7 +76,7 @@ export async function autoBackup(db: SQLiteDatabase): Promise<void> {
     if (last && Date.now() - new Date(last).getTime() < AUTO_EVERY_MS) return;
     await backupNow(db);
   } catch {
-    // Quiet: the My data tab shows the last backup time, and "Back up now" shows errors.
+    // Quiet: More → iCloud backup shows the last backup time, and "Back up now" shows errors.
   }
 }
 

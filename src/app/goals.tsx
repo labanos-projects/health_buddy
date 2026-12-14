@@ -8,6 +8,7 @@ import {
   describeGoal, formatGoalValue, mondayOf, pulseThreshold, suggestTarget, weekly, type Suggestion, type WeekValue,
 } from '../goals/progress';
 import { CHART } from '../ui/BarChart';
+import { Meter } from '../components/Meter';
 import { colors, s } from '../ui/theme';
 
 type Kind = GoalMetric | 'other';
@@ -38,15 +39,6 @@ function Stepper({ metric, value, onChange }: { metric: GoalMetric; value: numbe
         {formatGoalValue(metric, value)}
       </Text>
       {btn('+', STEP[metric])}
-    </View>
-  );
-}
-
-/** Meter: fill in the series green, track a lighter step of the same green. */
-function Meter({ fraction }: { fraction: number }) {
-  return (
-    <View style={{ height: 8, borderRadius: 4, backgroundColor: '#D3E8DC', overflow: 'hidden' }}>
-      <View style={{ width: `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`, height: 8, borderRadius: 4, backgroundColor: CHART.mark }} />
     </View>
   );
 }
