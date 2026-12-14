@@ -132,6 +132,20 @@ jobs:
               tail -n 40 "$RUNNER_TEMP/archive.log"; exit 1; }
           tail -n 20 "$RUNNER_TEMP/archive.log"
 
+      # The archive is unsigned, so it carries no entitlements, and export would sign it with only the basic ones
+      # (no HealthKit). An ad-hoc signature with the app's .entitlements file lets export pick them up.
+      - name: Embed entitlements in the archived app
+        run: |
+          APP="$RUNNER_TEMP/$SCHEME.xcarchive/Products/Applications/$SCHEME.app"
+          ENT="ios/$SCHEME/$SCHEME.entitlements"
+          [ -f "$ENT" ] || { echo "::error::$ENT not found"; exit 1; }
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 \
+              | xargs -0 -I{} codesign --force --sign - --timestamp=none "{}"
+          fi
+          codesign --force --sign - --timestamp=none --entitlements "$ENT" "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | head -20
+
       # Export (= sign for App Store) to a local .ipa first, check that the entitlements the app needs made it
       # into the signed app, then upload. Catches e.g. a missing HealthKit entitlement before it reaches TestFlight.
       - name: Sign for App Store (local export)
