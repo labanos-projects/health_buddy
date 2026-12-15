@@ -6,6 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { counts } from '../../data/repo';
 import { appleHealthAvailable, getLastSync } from '../../health/appleHealth';
 import { getBackupSettings } from '../../backup/icloud';
+import { formatTime, getReminderSettings } from '../../notifications/reminders';
 import { colors, s } from '../../ui/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -41,6 +42,7 @@ export default function MoreScreen() {
   const db = useSQLiteContext();
   const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0, golf: 0 });
   const [lastSync, setLastSync] = useState<string | null>(null);
+  const [reminders, setReminders] = useState<string>('');
   const [backup, setBackup] = useState<{ enabled: boolean; last: string | null }>({ enabled: false, last: null });
 
   useFocusEffect(useCallback(() => {
@@ -48,6 +50,8 @@ export default function MoreScreen() {
       setC(await counts(db));
       setLastSync(await getLastSync(db));
       setBackup(await getBackupSettings(db));
+      const r = await getReminderSettings(db);
+      setReminders(r.enabled ? `Habit check-ins at ${formatTime(r.time)}` : 'Off');
     })();
   }, [db]));
 
@@ -55,6 +59,8 @@ export default function MoreScreen() {
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={[s.card, { gap: 0, paddingVertical: 4 }]}>
         <Row icon="add-circle-outline" title="Log activity" sub="Add a workout or your weight by hand" href="/more/log" />
+        <Divider />
+        <Row icon="notifications-outline" title="Reminders" sub={reminders} href="/more/reminders" />
       </View>
 
       <Text style={[s.muted, { marginTop: 4 }]}>DATA SOURCES</Text>

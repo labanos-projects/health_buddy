@@ -16,6 +16,7 @@ export default function MoreLayout() {
       <Stack.Screen name="log" options={{ title: 'Log activity' }} />
       <Stack.Screen name="health" options={{ title: 'Apple Health' }} />
       <Stack.Screen name="garmin" options={{ title: 'Garmin' }} />
+      <Stack.Screen name="reminders" options={{ title: 'Reminders' }} />
       <Stack.Screen name="backup" options={{ title: 'iCloud backup' }} />
       <Stack.Screen name="data" options={{ title: 'Your data' }} />
     </Stack>
