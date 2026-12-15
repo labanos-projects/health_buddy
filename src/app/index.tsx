@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -12,6 +12,7 @@ import { autoBackup } from '../backup/icloud';
 import { describeGoal, formatGoalValue, mondayOf, weekly } from '../goals/progress';
 import { Meter } from '../components/Meter';
 import { HabitCheckIn } from '../components/HabitCheckIn';
+import { onCheckInsChanged } from '../notifications/reminders';
 import { habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 import { dayLabel, hm, originLabel, thousands } from '../ui/format';
 import { colors, s } from '../ui/theme';
@@ -106,6 +107,7 @@ export default function OverviewScreen() {
   }, [db, load]);
 
   useFocusEffect(useCallback(() => { load(); autoSync(); }, [load, autoSync]));
+  useEffect(() => onCheckInsChanged(load), [load]);
 
   const stepsAvg = steps.length ? steps.reduce((t, m) => t + m.value, 0) / steps.length : null;
   const empty = loaded && !night && !steps.length && !recent.length && !golf && !habits.length;

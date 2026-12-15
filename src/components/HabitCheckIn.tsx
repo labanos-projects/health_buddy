@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { setCheckIn } from '../data/repo';
+import { rescheduleReminders } from '../notifications/reminders';
 import type { Goal } from '../data/schema';
 import { addDays, isoDate, type HabitProgress } from '../goals/habit';
 import { colors, s } from '../ui/theme';
@@ -10,7 +11,7 @@ function Answer({ goalId, date, label, value, onChanged }: {
   goalId: string; date: string; label: string; value: boolean | undefined; onChanged: () => void;
 }) {
   const db = useSQLiteContext();
-  const set = async (v: boolean) => { await setCheckIn(db, goalId, date, value === v ? null : v); onChanged(); };
+  const set = async (v: boolean) => { await setCheckIn(db, goalId, date, value === v ? null : v); onChanged(); rescheduleReminders(db); };
   const btn = (v: boolean) => {
     const on = value === v;
     const tint = v ? colors.accent : colors.danger;

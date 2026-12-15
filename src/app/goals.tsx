@@ -10,6 +10,7 @@ import {
   addDays, describeHabit, habitEndDate, habitProgress, isoDate, lengthLabel, roundLength, unitLabel, type HabitProgress,
 } from '../goals/habit';
 import { HabitCheckIn } from '../components/HabitCheckIn';
+import { ensurePermission, onCheckInsChanged, rescheduleReminders } from '../notifications/reminders';
 import {
   describeGoal, formatGoalValue, mondayOf, pulseThreshold, suggestTarget, weekly, type Suggestion, type WeekValue,
 } from '../goals/progress';
@@ -307,6 +308,8 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
         title, why, metric: 'habit', everyDays, lengthDays: habitLength, startDate: habitStart,
         targetDate: habitEndDate(habitStart, habitLength),
       });
+      // First habit: ask for notifications now, when the reason is obvious. Asked only once by iOS.
+      await ensurePermission();
     } else if (kind === 'other') {
       if (!title.trim()) return;
       await addGoal(db, { title, why });
@@ -434,8 +437,12 @@ export default function GoalsScreen() {
   const db = useSQLiteContext();
   const [goals, setGoals] = useState<Goal[]>([]);
   const [adding, setAdding] = useState(false);
-  const load = useCallback(async () => setGoals(await listGoals(db)), [db]);
+  const load = useCallback(async () => {
+    setGoals(await listGoals(db));
+    rescheduleReminders(db); // goals added, extended, done or dropped
+  }, [db]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => onCheckInsChanged(load), [load]);
 
   const active = goals.filter((g) => g.status === 'active');
   return (
