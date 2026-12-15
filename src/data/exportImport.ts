@@ -9,15 +9,18 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import type { Activity, AllData, Goal, GolfRound, Measurement, SleepNight } from './schema';
+import type { Activity, AllData, CheckIn, Goal, GolfRound, Measurement, SleepNight } from './schema';
 import { SCHEMA_VERSION } from './schema';
 import {
-  findDuplicateActivity, readAll, upsertActivity, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertSleep,
+  findDuplicateActivity, readAll, upsertActivity, upsertCheckIn, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertSleep,
 } from './repo';
 
 export const EXPORT_FORMAT = 'health_buddy_export';
-/** 2: adds `sleep` and `origin`. 3: adds `golfRounds` and activity `startAt`. Older files still import. */
-export const EXPORT_FORMAT_VERSION = 3;
+/**
+ * 2: adds `sleep` and `origin`. 3: adds `golfRounds` and activity `startAt`.
+ * 4: adds habit goals (`everyDays`, `lengthDays`, `startDate`) and `checkIns`. Older files still import.
+ */
+export const EXPORT_FORMAT_VERSION = 4;
 
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
@@ -85,6 +88,7 @@ export function parseExport(text: string): ExportFile {
       goals: f.data.goals ?? [],
       sleep: f.data.sleep ?? [],
       golfRounds: f.data.golfRounds ?? [],
+      checkIns: f.data.checkIns ?? [],
     },
   };
 }
@@ -130,6 +134,7 @@ export async function importExport(db: SQLiteDatabase, file: ExportFile): Promis
     await merge<Goal>('goals', file.data.goals, upsertGoal);
     await merge<SleepNight>('sleep_nights', file.data.sleep, upsertSleep);
     await merge<GolfRound>('golf_rounds', file.data.golfRounds, upsertGolfRound);
+    await merge<CheckIn>('check_ins', file.data.checkIns, upsertCheckIn);
   });
   return result;
 }
