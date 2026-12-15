@@ -71,14 +71,35 @@ export type GoalStatus = 'active' | 'done' | 'dropped';
  */
 export type GoalMetric = 'sleep' | 'steps' | 'activity' | 'pulse' | 'vigorous' | 'intensity';
 
+/**
+ * A habit / challenge goal: answered with a daily yes/no check-in instead of tracked from data.
+ * E.g. "No sugar" every day for 30 days, "Back stretches" every 2 days for 6 weeks.
+ * The period is split into blocks of `everyDays`; a block is kept when it has at least one "yes".
+ */
+export const HABIT = 'habit' as const;
+export type GoalKind = GoalMetric | typeof HABIT;
+
 export interface Goal extends BaseRow {
   title: string;
   why: string | null;
   targetDate: string | null;
   status: GoalStatus;
-  metric?: GoalMetric | null;
+  metric?: GoalKind | null;
   target?: number | null;
   activityType?: string | null;
+  /** Habit goals: check-in needed once every N days (1 = daily) */
+  everyDays?: number | null;
+  /** Habit goals: length of the challenge in days (grows when extended) */
+  lengthDays?: number | null;
+  /** Habit goals: first day, YYYY-MM-DD */
+  startDate?: string | null;
+}
+
+/** A yes/no answer to a habit goal for one day. One per goal and date. */
+export interface CheckIn extends BaseRow {
+  goalId: string;
+  date: string;
+  done: boolean;
 }
 
 /** A round of golf from a scorecard (Garmin Golf). */
@@ -103,6 +124,7 @@ export interface AllData {
   goals: Goal[];
   sleep: SleepNight[];
   golfRounds: GolfRound[];
+  checkIns: CheckIn[];
 }
 
 /**
@@ -210,6 +232,23 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE activities ADD COLUMN avg_hr REAL;
   -- Re-read Apple Health once so workouts get their average heart rate.
   DELETE FROM meta WHERE key = 'appleHealth.lastSync';
+  `,
+  // 6: habit goals with daily yes/no check-ins
+  `
+  ALTER TABLE goals ADD COLUMN every_days INTEGER;
+  ALTER TABLE goals ADD COLUMN length_days INTEGER;
+  ALTER TABLE goals ADD COLUMN start_date TEXT;
+
+  CREATE TABLE check_ins (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    done INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX idx_check_ins_goal_date ON check_ins(goal_id, date);
   `,
 ];
 

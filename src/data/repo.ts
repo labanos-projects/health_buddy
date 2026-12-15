@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
-import type { Activity, AllData, Goal, GoalMetric, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
+import type { Activity, AllData, CheckIn, Goal, GoalKind, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
 
 const now = () => new Date().toISOString();
 
@@ -24,7 +24,8 @@ type MeasurementRow = {
 type GoalRow = {
   id: string; created_at: string; updated_at: string; source: Source;
   title: string; why: string | null; target_date: string | null; status: GoalStatus;
-  metric: GoalMetric | null; target: number | null; activity_type: string | null;
+  metric: GoalKind | null; target: number | null; activity_type: string | null;
+  every_days: number | null; length_days: number | null; start_date: string | null;
 };
 
 const toActivity = (r: ActivityRow): Activity => ({
@@ -40,6 +41,7 @@ const toGoal = (r: GoalRow): Goal => ({
   id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
   title: r.title, why: r.why, targetDate: r.target_date, status: r.status,
   metric: r.metric, target: r.target, activityType: r.activity_type,
+  everyDays: r.every_days, lengthDays: r.length_days, startDate: r.start_date,
 });
 
 // ---------- activities ----------
@@ -168,7 +170,8 @@ export async function addGoal(
   db: SQLiteDatabase,
   g: {
     title: string; why?: string | null; targetDate?: string | null;
-    metric?: GoalMetric | null; target?: number | null; activityType?: string | null;
+    metric?: GoalKind | null; target?: number | null; activityType?: string | null;
+    everyDays?: number | null; lengthDays?: number | null; startDate?: string | null;
   },
 ): Promise<Goal> {
   const ts = now();
@@ -176,6 +179,7 @@ export async function addGoal(
     id: randomUUID(), createdAt: ts, updatedAt: ts, source: 'manual',
     title: g.title.trim(), why: g.why?.trim() || null, targetDate: g.targetDate || null, status: 'active',
     metric: g.metric ?? null, target: g.target ?? null, activityType: g.activityType ?? null,
+    everyDays: g.everyDays ?? null, lengthDays: g.lengthDays ?? null, startDate: g.startDate ?? null,
   };
   await upsertGoal(db, row);
   return row;
@@ -184,10 +188,12 @@ export async function addGoal(
 export async function upsertGoal(db: SQLiteDatabase, g: Goal) {
   await db.runAsync(
     `INSERT OR REPLACE INTO goals
-     (id, created_at, updated_at, source, title, why, target_date, status, metric, target, activity_type)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, created_at, updated_at, source, title, why, target_date, status, metric, target, activity_type,
+      every_days, length_days, start_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     g.id, g.createdAt, g.updatedAt, g.source, g.title, g.why, g.targetDate, g.status,
     g.metric ?? null, g.target ?? null, g.activityType ?? null,
+    g.everyDays ?? null, g.lengthDays ?? null, g.startDate ?? null,
   );
 }
 
@@ -200,6 +206,53 @@ export async function listGoals(db: SQLiteDatabase): Promise<Goal[]> {
     `SELECT * FROM goals ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, created_at DESC`,
   );
   return rows.map(toGoal);
+}
+
+/** Habit goals: make the challenge longer, e.g. another 30 days after finishing. */
+export async function extendGoal(db: SQLiteDatabase, id: string, lengthDays: number, targetDate: string) {
+  await db.runAsync(
+    "UPDATE goals SET length_days = ?, target_date = ?, status = 'active', updated_at = ? WHERE id = ?",
+    lengthDays, targetDate, now(), id,
+  );
+}
+
+// ---------- habit check-ins ----------
+
+type CheckInRow = {
+  id: string; created_at: string; updated_at: string; source: Source; goal_id: string; date: string; done: number;
+};
+
+const toCheckIn = (r: CheckInRow): CheckIn => ({
+  id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source,
+  goalId: r.goal_id, date: r.date, done: r.done === 1,
+});
+
+export async function upsertCheckIn(db: SQLiteDatabase, c: CheckIn) {
+  // One answer per goal and day: INSERT OR REPLACE also replaces a row with another id for the same day.
+  await db.runAsync(
+    `INSERT OR REPLACE INTO check_ins (id, created_at, updated_at, source, goal_id, date, done)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    c.id, c.createdAt, c.updatedAt, c.source, c.goalId, c.date, c.done ? 1 : 0,
+  );
+}
+
+/** Answer yes/no for a day, or null to clear the answer. */
+export async function setCheckIn(db: SQLiteDatabase, goalId: string, date: string, done: boolean | null) {
+  if (done == null) {
+    await db.runAsync('DELETE FROM check_ins WHERE goal_id = ? AND date = ?', goalId, date);
+    return;
+  }
+  const existing = await db.getFirstAsync<CheckInRow>('SELECT * FROM check_ins WHERE goal_id = ? AND date = ?', goalId, date);
+  const ts = now();
+  await upsertCheckIn(db, {
+    id: existing?.id ?? randomUUID(), createdAt: existing?.created_at ?? ts, updatedAt: ts,
+    source: 'manual', goalId, date, done,
+  });
+}
+
+export async function listCheckIns(db: SQLiteDatabase, goalId: string): Promise<CheckIn[]> {
+  const rows = await db.getAllAsync<CheckInRow>('SELECT * FROM check_ins WHERE goal_id = ? ORDER BY date', goalId);
+  return rows.map(toCheckIn);
 }
 
 // ---------- sleep ----------
@@ -276,12 +329,13 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string | n
 // ---------- everything ----------
 
 export async function readAll(db: SQLiteDatabase): Promise<AllData> {
-  const [activities, measurements, goals, sleep, golf] = await Promise.all([
+  const [activities, measurements, goals, sleep, golf, checkIns] = await Promise.all([
     db.getAllAsync<ActivityRow>('SELECT * FROM activities ORDER BY date'),
     db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY created_at'),
     db.getAllAsync<SleepRow>('SELECT * FROM sleep_nights ORDER BY date'),
     db.getAllAsync<GolfRow>('SELECT * FROM golf_rounds ORDER BY date'),
+    db.getAllAsync<CheckInRow>('SELECT * FROM check_ins ORDER BY date'),
   ]);
   return {
     activities: activities.map(toActivity),
@@ -289,6 +343,7 @@ export async function readAll(db: SQLiteDatabase): Promise<AllData> {
     goals: goals.map(toGoal),
     sleep: sleep.map(toSleep),
     golfRounds: golf.map(toGolf),
+    checkIns: checkIns.map(toCheckIn),
   };
 }
 
@@ -296,7 +351,7 @@ export async function deleteEverything(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
       'DELETE FROM activities; DELETE FROM measurements; DELETE FROM goals; DELETE FROM sleep_nights; ' +
-        'DELETE FROM golf_rounds; DELETE FROM meta;',
+        'DELETE FROM golf_rounds; DELETE FROM check_ins; DELETE FROM meta;',
     );
   });
 }

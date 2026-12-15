@@ -12,6 +12,7 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Goal, GoalMetric } from '../data/schema';
+import { describeHabit } from './habit';
 
 export interface WeekValue {
   week: string; // Monday, YYYY-MM-DD
@@ -81,12 +82,13 @@ function source(metric: GoalMetric, today: string, birthYear?: number | null): {
 export async function weekly(
   db: SQLiteDatabase, goal: Pick<Goal, 'metric' | 'target' | 'activityType'>, weeks = 8, birthYear?: number | null,
 ): Promise<WeekValue[]> {
-  if (!goal.metric || goal.target == null) return [];
+  if (!goal.metric || goal.metric === 'habit' || goal.target == null) return [];
   const today = iso(new Date());
   const first = addDays(mondayOf(), -7 * (weeks - 1));
-  const src = source(goal.metric, today, birthYear);
-  const params = goal.metric === 'activity' ? [goal.activityType ?? '', first] : [...src.params, first];
-  const agg = isSum(goal.metric) ? 'SUM(t.v)' : 'AVG(t.v)';
+  const metric: GoalMetric = goal.metric;
+  const src = source(metric, today, birthYear);
+  const params = metric === 'activity' ? [goal.activityType ?? '', first] : [...src.params, first];
+  const agg = isSum(metric) ? 'SUM(t.v)' : 'AVG(t.v)';
 
   const rows = await db.getAllAsync<{ week: string; value: number; n: number }>(
     `SELECT date(t.d, 'weekday 0', '-6 days') AS week, ${agg} AS value, COUNT(*) AS n
@@ -100,7 +102,7 @@ export async function weekly(
     const week = addDays(first, 7 * i);
     const r = byWeek.get(week);
     // A week with no sessions is a real 0 for counts and pulse minutes, but "no data" for sleep/steps.
-    if (!r && !isZeroFilled(goal.metric)) continue;
+    if (!r && !isZeroFilled(metric)) continue;
     const value = r?.value ?? 0;
     out.push({ week, value, n: r?.n ?? 0, hit: value >= goal.target });
   }
@@ -186,7 +188,8 @@ export function formatGoalValue(metric: GoalMetric, v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-export function describeGoal(g: Pick<Goal, 'metric' | 'target' | 'activityType'>): string {
+export function describeGoal(g: Pick<Goal, 'metric' | 'target' | 'activityType' | 'everyDays' | 'lengthDays'>): string {
+  if (g.metric === 'habit') return describeHabit(g.everyDays ?? 1, g.lengthDays ?? 0);
   if (!g.metric || g.target == null) return '';
   switch (g.metric) {
     case 'sleep': return `${formatGoalValue('sleep', g.target)} asleep per night (weekly average)`;

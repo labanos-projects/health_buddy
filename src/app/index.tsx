@@ -4,13 +4,15 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  getBirthYear, listActivities, listGoals, listGolfRounds, listMeasurements, listSleep,
+  getBirthYear, listActivities, listCheckIns, listGoals, listGolfRounds, listMeasurements, listSleep,
 } from '../data/repo';
-import type { Activity, Goal, GolfRound, Measurement, SleepNight } from '../data/schema';
+import type { Activity, Goal, GoalMetric, GolfRound, Measurement, SleepNight } from '../data/schema';
 import { appleHealthAvailable, getLastSync, syncAppleHealth } from '../health/appleHealth';
 import { autoBackup } from '../backup/icloud';
 import { describeGoal, formatGoalValue, mondayOf, weekly } from '../goals/progress';
 import { Meter } from '../components/Meter';
+import { HabitCheckIn } from '../components/HabitCheckIn';
+import { habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 import { dayLabel, hm, originLabel, thousands } from '../ui/format';
 import { colors, s } from '../ui/theme';
 
@@ -33,6 +35,7 @@ function Tile({ icon, label, value, sub, onPress }: { icon: IconName; label: str
 }
 
 interface GoalWeek { goal: Goal; value: number }
+interface HabitToday { goal: Goal; progress: HabitProgress }
 
 export default function OverviewScreen() {
   const db = useSQLiteContext();
@@ -43,6 +46,7 @@ export default function OverviewScreen() {
   const [vo2, setVo2] = useState<Measurement | null>(null);
   const [pulseWeek, setPulseWeek] = useState<number | null>(null);
   const [goals, setGoals] = useState<GoalWeek[]>([]);
+  const [habits, setHabits] = useState<HabitToday[]>([]);
   const [recent, setRecent] = useState<Activity[]>([]);
   const [golf, setGolf] = useState<GolfRound | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -66,7 +70,19 @@ export default function OverviewScreen() {
       setPulseWeek(null);
     }
 
-    const active = (await listGoals(db)).filter((g) => g.status === 'active' && g.metric && g.target != null);
+    const allGoals = await listGoals(db);
+    const today = isoDate(new Date());
+    const running: HabitToday[] = [];
+    for (const g of allGoals.filter((x) => x.status === 'active' && x.metric === 'habit')) {
+      const progress = habitProgress(g, await listCheckIns(db, g.id));
+      // Show until finished, plus the day after the end so the last day can still be answered.
+      if (today >= progress.startDate && !(progress.finished && today > progress.endDate && progress.answers.has(progress.endDate))) {
+        running.push({ goal: g, progress });
+      }
+    }
+    setHabits(running);
+
+    const active = allGoals.filter((g) => g.status === 'active' && g.metric && g.metric !== 'habit' && g.target != null);
     const rows: GoalWeek[] = [];
     for (const g of active) {
       const w = await weekly(db, g, 1, by);
@@ -92,7 +108,7 @@ export default function OverviewScreen() {
   useFocusEffect(useCallback(() => { load(); autoSync(); }, [load, autoSync]));
 
   const stepsAvg = steps.length ? steps.reduce((t, m) => t + m.value, 0) / steps.length : null;
-  const empty = loaded && !night && !steps.length && !recent.length && !golf;
+  const empty = loaded && !night && !steps.length && !recent.length && !golf && !habits.length;
 
   if (empty) {
     return (
@@ -117,6 +133,24 @@ export default function OverviewScreen() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      {habits.length > 0 && (
+        <View style={s.card}>
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={s.h2}>Check in</Text>
+            <Pressable onPress={() => router.push('/goals')}><Text style={[s.muted, { color: colors.accent }]}>Goals ›</Text></Pressable>
+          </View>
+          {habits.map(({ goal, progress }) => (
+            <View key={goal.id} style={{ gap: 4 }}>
+              <Text style={s.text}>
+                <Text style={{ fontWeight: '600' }}>{goal.title}</Text>
+                <Text style={s.muted}>  day {Math.max(1, progress.day)} of {progress.totalDays}
+                  {progress.streak > 1 ? ` · ${progress.streak} in a row` : ''}</Text>
+              </Text>
+              <HabitCheckIn goal={goal} progress={progress} onChanged={load} />
+            </View>
+          ))}
+        </View>
+      )}
       <View style={[s.row, { flexWrap: 'wrap', alignItems: 'stretch' }]}>
         <Tile icon="moon-outline" label={night ? `Sleep · ${dayLabel(night.date)}` : 'Sleep'}
           value={night ? hm(night.asleepMin) : '–'}
@@ -140,9 +174,9 @@ export default function OverviewScreen() {
           <Text style={s.h2}>This week</Text>
           <Pressable onPress={() => router.push('/goals')}><Text style={[s.muted, { color: colors.accent }]}>Goals ›</Text></Pressable>
         </View>
-        {goals.length === 0 && <Text style={s.muted}>No goals yet. Set one under Goals, and its progress shows here.</Text>}
+        {goals.length === 0 && habits.length === 0 && <Text style={s.muted}>No goals yet. Set one under Goals, and its progress shows here.</Text>}
         {goals.map(({ goal, value }) => {
-          const m = goal.metric!;
+          const m = goal.metric as GoalMetric;
           return (
             <Pressable key={goal.id} onPress={() => router.push('/goals')} style={{ gap: 4 }}>
               <View style={[s.row, { justifyContent: 'space-between' }]}>
