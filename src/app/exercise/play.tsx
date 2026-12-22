@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addActivity, findDuplicateActivity, getMeta, setMeta } from '../../data/repo';
@@ -37,7 +37,11 @@ function Player({ workout, nameOf, aboutOf, sidesOf }: {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  useKeepAwake();
+  // Screen stays on. Nice to have, so it may never stop a workout.
+  useEffect(() => {
+    activateKeepAwakeAsync('workout').catch(() => {});
+    return () => { (async () => deactivateKeepAwake('workout'))().catch(() => {}); };
+  }, []);
 
   const steps = useMemo(() => toSteps(workout), [workout]);
   const [index, setIndex] = useState(0);
