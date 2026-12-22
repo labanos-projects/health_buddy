@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
-import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GoalKind, GoalStatus, GolfRound, Measurement, SleepNight, Source, Workout, WorkoutMode } from './schema';
+import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GoalKind, GoalStatus, GolfRound, Measurement, SleepNight, Source, WeeklyReview, Workout, WorkoutMode } from './schema';
 
 const now = () => new Date().toISOString();
 
@@ -338,6 +338,34 @@ export async function listCustomExercises(db: SQLiteDatabase): Promise<CustomExe
   return (await db.getAllAsync<ExerciseRow>('SELECT * FROM custom_exercises ORDER BY name')).map(toExercise);
 }
 
+// ---------- weekly check-in ----------
+
+type ReviewRow = {
+  id: string; created_at: string; updated_at: string; source: Source; week: string; focus: string; focus_key: string; accepted: number;
+};
+const toReview = (r: ReviewRow): WeeklyReview => ({
+  id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source, week: r.week, focus: r.focus,
+  focusKey: r.focus_key, accepted: r.accepted === 1,
+});
+
+/** One per week: a newer one replaces the old. */
+export async function upsertWeeklyReview(db: SQLiteDatabase, r: WeeklyReview) {
+  await db.runAsync(
+    `INSERT OR REPLACE INTO weekly_reviews (id, created_at, updated_at, source, week, focus, focus_key, accepted)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    r.id, r.createdAt, r.updatedAt, r.source, r.week, r.focus, r.focusKey, r.accepted ? 1 : 0,
+  );
+}
+
+export async function saveWeeklyReview(db: SQLiteDatabase, r: Pick<WeeklyReview, 'week' | 'focus' | 'focusKey' | 'accepted'>) {
+  const ts = now();
+  await upsertWeeklyReview(db, { ...r, id: randomUUID(), createdAt: ts, updatedAt: ts, source: 'manual' });
+}
+
+export async function listWeeklyReviews(db: SQLiteDatabase, limit = -1): Promise<WeeklyReview[]> {
+  return (await db.getAllAsync<ReviewRow>('SELECT * FROM weekly_reviews ORDER BY week DESC LIMIT ?', limit)).map(toReview);
+}
+
 // ---------- sleep ----------
 
 type SleepRow = {
@@ -412,7 +440,7 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string | n
 // ---------- everything ----------
 
 export async function readAll(db: SQLiteDatabase): Promise<AllData> {
-  const [activities, measurements, goals, sleep, golf, checkIns, plays, workouts, exercises] = await Promise.all([
+  const [activities, measurements, goals, sleep, golf, checkIns, plays, workouts, exercises, reviews] = await Promise.all([
     db.getAllAsync<ActivityRow>('SELECT * FROM activities ORDER BY date'),
     db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY created_at'),
@@ -422,6 +450,7 @@ export async function readAll(db: SQLiteDatabase): Promise<AllData> {
     db.getAllAsync<PlayRow>('SELECT * FROM game_plays ORDER BY created_at'),
     db.getAllAsync<WorkoutRow>('SELECT * FROM workouts ORDER BY created_at'),
     db.getAllAsync<ExerciseRow>('SELECT * FROM custom_exercises ORDER BY created_at'),
+    db.getAllAsync<ReviewRow>('SELECT * FROM weekly_reviews ORDER BY week'),
   ]);
   return {
     activities: activities.map(toActivity),
@@ -433,6 +462,7 @@ export async function readAll(db: SQLiteDatabase): Promise<AllData> {
     gamePlays: plays.map(toPlay),
     workouts: workouts.map(toWorkout),
     customExercises: exercises.map(toExercise),
+    weeklyReviews: reviews.map(toReview),
   };
 }
 
@@ -441,7 +471,7 @@ export async function deleteEverything(db: SQLiteDatabase) {
     await db.execAsync(
       'DELETE FROM activities; DELETE FROM measurements; DELETE FROM goals; DELETE FROM sleep_nights; ' +
         'DELETE FROM golf_rounds; DELETE FROM check_ins; DELETE FROM game_plays; DELETE FROM workouts; ' +
-        'DELETE FROM custom_exercises; DELETE FROM meta;',
+        'DELETE FROM custom_exercises; DELETE FROM weekly_reviews; DELETE FROM meta;',
     );
   });
 }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Health Buddy",
     "slug": "health-buddy",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",

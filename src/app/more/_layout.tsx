@@ -16,6 +16,7 @@ export default function MoreLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'More' }} />
+      <Stack.Screen name="week" options={{ title: 'Your week' }} />
       <Stack.Screen name="trends" options={{ title: 'Trends' }} />
       <Stack.Screen name="log" options={{ title: 'Log activity' }} />
       <Stack.Screen name="health" options={{ title: 'Apple Health' }} />

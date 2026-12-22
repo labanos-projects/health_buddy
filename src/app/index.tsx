@@ -15,6 +15,7 @@ import { HabitCheckIn } from '../components/HabitCheckIn';
 import { gameOf } from '../games/games';
 import { onCheckInsChanged } from '../notifications/reminders';
 import { addDays, habitProgress, isoDate, type HabitProgress } from '../goals/habit';
+import { lastWeek, savedReview } from '../week/gather';
 import { dayLabel, hm, originLabel, thousands } from '../ui/format';
 import { colors, s } from '../ui/theme';
 
@@ -49,6 +50,8 @@ export default function OverviewScreen() {
   const [pulseWeek, setPulseWeek] = useState<number | null>(null);
   const [goals, setGoals] = useState<GoalWeek[]>([]);
   const [habits, setHabits] = useState<HabitToday[]>([]);
+  /** Last week's check-in: still to do, or the focus that came out of it */
+  const [week, setWeek] = useState<{ ready: boolean; focus: string | null }>({ ready: false, focus: null });
   const [recent, setRecent] = useState<Activity[]>([]);
   const [golf, setGolf] = useState<GolfRound | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
@@ -93,6 +96,9 @@ export default function OverviewScreen() {
       rows.push({ goal: g, value: w.find((x) => x.week === thisWeek)?.value ?? 0 });
     }
     setGoals(rows);
+
+    const review = await savedReview(db, lastWeek());
+    setWeek({ ready: !review, focus: review?.accepted ? review.focus : null });
     setLoaded(true);
   }, [db]);
 
@@ -141,6 +147,16 @@ export default function OverviewScreen() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      {week.ready && (
+        <Pressable style={[s.card, s.row]} onPress={() => router.push('/more/week', { withAnchor: true })} accessibilityRole="button">
+          <Ionicons name="calendar-outline" size={22} color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.h2}>Your week is ready</Text>
+            <Text style={s.muted}>How it went, and one thing for this one</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
+      )}
       {habits.length > 0 && (
         <View style={s.card}>
           <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -182,6 +198,11 @@ export default function OverviewScreen() {
           <Text style={s.h2}>This week</Text>
           <Pressable onPress={() => router.push('/goals')}><Text style={[s.muted, { color: colors.accent }]}>Goals ›</Text></Pressable>
         </View>
+        {week.focus && (
+          <Pressable onPress={() => router.push('/more/week', { withAnchor: true })}>
+            <Text style={s.text}><Text style={s.muted}>Focus: </Text>{week.focus}</Text>
+          </Pressable>
+        )}
         {goals.length === 0 && habits.length === 0 && <Text style={s.muted}>No goals yet. Set one under Goals, and its progress shows here.</Text>}
         {goals.map(({ goal, value }) => {
           const m = goal.metric as GoalMetric;
