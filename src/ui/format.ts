@@ -26,3 +26,12 @@ export function clock(seconds: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return h ? `${h}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}` : `${Math.floor(t / 60)}:${pad(t % 60)}`;
 }
+
+/** "14–20 December" or "28 December – 3 January" */
+export function weekLabel(from: string, to: string): string {
+  const d = (x: string) => { const [y, m, day] = x.split('-').map(Number); return new Date(y, m - 1, day); };
+  const a = d(from);
+  const b = d(to);
+  const month = (x: Date) => x.toLocaleDateString('en-GB', { month: 'long' });
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${month(b)}` : `${a.getDate()} ${month(a)} – ${b.getDate()} ${month(b)}`;
+}

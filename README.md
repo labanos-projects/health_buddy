@@ -25,6 +25,7 @@ src/garmin/         Garmin export import: zip reader (zip.ts), parser (parse.ts)
 src/games/          brain games: list of games (games.ts), Sudoku engine (sudoku.ts), Quick Look (quickLook.ts), saved games and game goals (plays.ts)
 src/workouts/       exercises and ready-made workouts (library.ts), steps for the player (model.ts), composer, pictures, sound cues
 src/lock/           optional app lock (Face ID / Touch ID / passcode)
+src/week/           weekly check-in: numbers (gather.ts), rules and wording (review.ts)
 src/ui/theme.ts     shared styles
 ```
 

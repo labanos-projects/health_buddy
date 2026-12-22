@@ -19,6 +19,7 @@ import { getMeta, listCheckIns, listGoals, setCheckIn, setMeta } from '../data/r
 import type { Goal } from '../data/schema';
 import { gameInfo, gameOf, QUICK_LOOK, type GameInfo } from '../games/games';
 import { addDays, habitProgress, isoDate, type HabitProgress } from '../goals/habit';
+import { mondayOf } from '../goals/progress';
 
 const DAYS_AHEAD = 14;
 const CHANNEL = 'check-ins';
@@ -32,21 +33,25 @@ export interface ReminderSettings {
   time: number;
   /** Show habit names on the lock screen (default: neutral text) */
   showNames: boolean;
+  /** Monday morning: "Your week is ready" */
+  weekly: boolean;
 }
 
 export const DEFAULT_TIME = 20 * 60 + 30;
 
 export async function getReminderSettings(db: SQLiteDatabase): Promise<ReminderSettings> {
-  const [enabled, time, names] = await Promise.all([
+  const [enabled, time, names, weekly] = await Promise.all([
     getMeta(db, 'reminders.enabled'), getMeta(db, 'reminders.time'), getMeta(db, 'reminders.showNames'),
+    getMeta(db, 'reminders.weekly'),
   ]);
-  return { enabled: enabled !== '0', time: time ? Number(time) : DEFAULT_TIME, showNames: names === '1' };
+  return { enabled: enabled !== '0', time: time ? Number(time) : DEFAULT_TIME, showNames: names === '1', weekly: weekly !== '0' };
 }
 
 export async function setReminderSettings(db: SQLiteDatabase, patch: Partial<ReminderSettings>) {
   if (patch.enabled != null) await setMeta(db, 'reminders.enabled', patch.enabled ? '1' : '0');
   if (patch.time != null) await setMeta(db, 'reminders.time', String(patch.time));
   if (patch.showNames != null) await setMeta(db, 'reminders.showNames', patch.showNames ? '1' : '0');
+  if (patch.weekly != null) await setMeta(db, 'reminders.weekly', patch.weekly ? '1' : '0');
   await rescheduleReminders(db);
 }
 
@@ -138,15 +143,31 @@ async function scheduleRefreshers(db: SQLiteDatabase, goals: Goal[], time: numbe
   }
 }
 
+const WEEKLY_AT = 8 * 60;
+
+/** The weekly check-in, the next two Mondays: it stops by itself when the app isn't used any more. */
+async function scheduleWeekly() {
+  for (const days of [0, 7, 14]) {
+    const when = at(addDays(mondayOf(), days), WEEKLY_AT);
+    if (when.getTime() <= Date.now() + 60_000) continue;
+    await Notifications.scheduleNotificationAsync({
+      content: { title: 'Your week is ready', body: 'See how last week went, and pick one thing for this one.', data: { kind: 'week' } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+    });
+  }
+}
+
 /** Cancels and re-plans all reminders. Quiet: never throws (reminders are a nice-to-have). */
 export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
   try {
     await configure();
     await Notifications.cancelAllScheduledNotificationsAsync();
     const settings = await getReminderSettings(db);
-    if (!settings.enabled || !(await permissionGranted())) return;
+    if (!(await permissionGranted())) return;
 
     const goals = await listGoals(db);
+    if (settings.weekly && goals.some((g) => g.status === 'active')) await scheduleWeekly();
+    if (!settings.enabled) return;
     await scheduleRefreshers(db, goals, settings.time);
 
     const habits: { goal: Goal; progress: HabitProgress }[] = [];
@@ -203,9 +224,10 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
  * Handles a tap on a reminder. Yes / No buttons save the answer for that day.
  * Returns where to go: the Goals tab for "finished", the puzzle for a brain game, otherwise Overview.
  */
-export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals' | GameInfo['route']> {
+export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals' | '/more/week' | GameInfo['route']> {
   const data = r.notification.request.content.data as { kind?: string; date?: string; goalId?: string | null; game?: string | null } | undefined;
   if (data?.kind === 'finished') return '/goals';
+  if (data?.kind === 'week') return '/more/week';
   const game = gameInfo(data?.game);
   if (game) return game.route;
   if (data?.kind === 'check-in' && data.goalId && data.date &&

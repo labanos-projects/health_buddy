@@ -9,20 +9,20 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GolfRound, Measurement, SleepNight, Workout } from './schema';
+import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GolfRound, Measurement, SleepNight, WeeklyReview, Workout } from './schema';
 import { SCHEMA_VERSION } from './schema';
 import {
-  findDuplicateActivity, readAll, upsertActivity, upsertCheckIn, upsertExercise, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertPlay, upsertSleep, upsertWorkout,
+  findDuplicateActivity, readAll, upsertActivity, upsertCheckIn, upsertExercise, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertPlay, upsertSleep, upsertWeeklyReview, upsertWorkout,
 } from './repo';
 
 export const EXPORT_FORMAT = 'health_buddy_export';
 /**
  * 2: adds `sleep` and `origin`. 3: adds `golfRounds` and activity `startAt`.
  * 4: adds habit goals (`everyDays`, `lengthDays`, `startDate`) and `checkIns`. 5: adds `gamePlays` (brain games).
- * 6: adds `workouts` and `customExercises`.
+ * 6: adds `workouts` and `customExercises`. 7: adds `weeklyReviews`.
  * Older files still import.
  */
-export const EXPORT_FORMAT_VERSION = 6;
+export const EXPORT_FORMAT_VERSION = 7;
 
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
@@ -94,6 +94,7 @@ export function parseExport(text: string): ExportFile {
       gamePlays: f.data.gamePlays ?? [],
       workouts: f.data.workouts ?? [],
       customExercises: f.data.customExercises ?? [],
+      weeklyReviews: f.data.weeklyReviews ?? [],
     },
   };
 }
@@ -143,6 +144,7 @@ export async function importExport(db: SQLiteDatabase, file: ExportFile): Promis
     await merge<GamePlay>('game_plays', file.data.gamePlays, upsertPlay);
     await merge<Workout>('workouts', file.data.workouts, upsertWorkout);
     await merge<CustomExercise>('custom_exercises', file.data.customExercises, upsertExercise);
+    await merge<WeeklyReview>('weekly_reviews', file.data.weeklyReviews, upsertWeeklyReview);
   });
   return result;
 }

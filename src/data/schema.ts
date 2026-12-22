@@ -170,6 +170,16 @@ export interface CustomExercise extends BaseRow {
   muscles: string[];
 }
 
+/** A finished weekly check-in: what was suggested for the week after, and whether the user took it on. */
+export interface WeeklyReview extends BaseRow {
+  /** Monday of the week that was reviewed, YYYY-MM-DD */
+  week: string;
+  focus: string;
+  /** Goal id, "sleep" / "steps" / "pulse", or "none" */
+  focusKey: string;
+  accepted: boolean;
+}
+
 export interface AllData {
   activities: Activity[];
   measurements: Measurement[];
@@ -180,6 +190,7 @@ export interface AllData {
   gamePlays: GamePlay[];
   workouts: Workout[];
   customExercises: CustomExercise[];
+  weeklyReviews: WeeklyReview[];
 }
 
 /**
@@ -350,6 +361,20 @@ export const MIGRATIONS: string[] = [
     muscles TEXT NOT NULL
   );
   CREATE UNIQUE INDEX idx_custom_exercises_slug ON custom_exercises(slug);
+  `,
+  // 9: weekly check-in
+  `
+  CREATE TABLE weekly_reviews (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    week TEXT NOT NULL,
+    focus TEXT NOT NULL,
+    focus_key TEXT NOT NULL,
+    accepted INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX idx_weekly_reviews_week ON weekly_reviews(week);
   `,
 ];
 

@@ -70,7 +70,16 @@ export default function RemindersScreen() {
         )}
       </View>
 
-      {settings.enabled && allowed === false && (
+      <View style={s.card}>
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={s.h2}>Your week, Mondays at 8:00</Text>
+          <Switch value={settings.weekly} onValueChange={(v) => update({ weekly: v })}
+            trackColor={{ true: colors.accent }} accessibilityLabel="Weekly check-in reminder" />
+        </View>
+        <Text style={s.muted}>When last week's check-in is ready. Only while you have a goal running.</Text>
+      </View>
+
+      {(settings.enabled || settings.weekly) && allowed === false && (
         <View style={s.card}>
           <Text style={s.text}>Notifications are turned off for Health Buddy.</Text>
           <Pressable style={s.button} onPress={async () => { if (!(await ensurePermission())) Linking.openSettings(); load(); }}>
