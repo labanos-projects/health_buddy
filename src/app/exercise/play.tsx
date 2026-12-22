@@ -19,6 +19,8 @@ import { colors, s } from '../../ui/theme';
 const SOUND = 'workout.sound';
 /** Ending early after less than this isn't worth asking about */
 const WORTH_SAVING_SEC = 60;
+/** Beeps counting down to the end of a step: fewer on short ones, so they don't start with it */
+const countdownFrom = (seconds: number) => (seconds >= 10 ? 5 : 3);
 
 export default function PlayScreen() {
   const router = useRouter();
@@ -57,13 +59,13 @@ function Player({ workout, nameOf, aboutOf, sidesOf }: {
 
   useEffect(() => { getMeta(db, SOUND).then((v) => setSound(v !== '0')); }, [db]);
 
-  const announce = useCallback((st: Step) => {
+  const announce = useCallback((st: Step, afterBeep = false) => {
     const name = nameOf(st.exercise);
     const amount = st.reps != null ? `${st.reps} ` : '';
     const setNo = st.sets > 1 ? `. Set ${st.set} of ${st.sets}` : '';
-    if (st.kind === 'ready') cues.say(`Get ready. ${amount}${name}`);
-    else if (st.kind === 'rest') cues.say(st.set > 1 ? 'Rest' : `Rest. Next: ${name}`);
-    else cues.say(st.reps != null ? `${amount}${name}${setNo}` : st.sets > 1 ? `${name}${setNo}` : `Start. ${name}`);
+    if (st.kind === 'ready') cues.say(`Get ready. ${amount}${name}`, afterBeep);
+    else if (st.kind === 'rest') cues.say(st.set > 1 ? 'Rest' : `Rest. Next: ${name}`, afterBeep);
+    else cues.say(st.reps != null ? `${amount}${name}${setNo}` : st.sets > 1 ? `${name}${setNo}` : `Start. ${name}`, afterBeep);
   }, [cues, nameOf]);
 
   const save = useCallback(async (seconds: number) => {
@@ -82,7 +84,7 @@ function Player({ workout, nameOf, aboutOf, sidesOf }: {
     if (n.over) return;
     n.over = true;
     cues.finish();
-    cues.say('Well done. That was it.');
+    cues.say('Well done. That was it.', true);
     await save(n.active / 1000);
     setDone({ seconds: n.active / 1000 });
   }, [cues, save]);
@@ -98,7 +100,7 @@ function Player({ workout, nameOf, aboutOf, sidesOf }: {
     setIndex(n.index);
     setLeft(n.left);
     cues.change();
-    announce(steps[n.index]);
+    announce(steps[n.index], true);
   }, [announce, cues, finish, steps]);
 
   // First announcement
@@ -125,10 +127,10 @@ function Player({ workout, nameOf, aboutOf, sidesOf }: {
       if (sec !== n.spoken) {
         n.spoken = sec;
         setLeft(n.left);
-        if (sec <= 3) cues.tick();
+        if (sec <= countdownFrom(st.seconds)) cues.tick();
         else if (st.kind === 'work' && sidesOf(st.exercise) && sec === Math.floor(st.seconds / 2)) cues.say('Switch sides');
       }
-    }, 100);
+    }, 50);
     return () => clearInterval(timer);
   }, [cues, go, sidesOf, steps]);
 
