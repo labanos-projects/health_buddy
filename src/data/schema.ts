@@ -86,6 +86,7 @@ export interface Goal extends BaseRow {
   status: GoalStatus;
   metric?: GoalKind | null;
   target?: number | null;
+  /** Activity goals: the activity. Habit goals: a brain game ("sudoku") that answers the check-in when it's solved. */
   activityType?: string | null;
   /** Habit goals: check-in needed once every N days (1 = daily) */
   everyDays?: number | null;
@@ -118,6 +119,23 @@ export interface GolfRound extends BaseRow {
   origin?: string | null;
 }
 
+/** One brain-game puzzle, finished or still in progress. */
+export interface GamePlay extends BaseRow {
+  /** e.g. "sudoku" */
+  game: string;
+  /** e.g. "easy" */
+  level: string;
+  /** The puzzle and how far it has come; its shape depends on the game (see src/games/) */
+  state: object;
+  /** Time spent playing */
+  seconds: number;
+  hints: number;
+  /** When it was solved (ISO), null while in progress */
+  completedAt: string | null;
+  /** Local date it was solved, YYYY-MM-DD */
+  date: string | null;
+}
+
 export interface AllData {
   activities: Activity[];
   measurements: Measurement[];
@@ -125,6 +143,7 @@ export interface AllData {
   sleep: SleepNight[];
   golfRounds: GolfRound[];
   checkIns: CheckIn[];
+  gamePlays: GamePlay[];
 }
 
 /**
@@ -249,6 +268,23 @@ export const MIGRATIONS: string[] = [
     done INTEGER NOT NULL
   );
   CREATE UNIQUE INDEX idx_check_ins_goal_date ON check_ins(goal_id, date);
+  `,
+  // 7: brain games (state is JSON)
+  `
+  CREATE TABLE game_plays (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    game TEXT NOT NULL,
+    level TEXT NOT NULL,
+    state TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    hints INTEGER NOT NULL,
+    completed_at TEXT,
+    date TEXT
+  );
+  CREATE INDEX idx_game_plays_game ON game_plays(game, updated_at);
   `,
 ];
 

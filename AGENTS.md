@@ -32,7 +32,8 @@ Run typecheck before declaring a task done.
 ## Navigation
 
 Expo Router. Routes live in `src/app/`; every file there is a screen, `_layout.tsx` defines the navigator.
-Root = tabs (`expo-router/js-tabs`): Overview (`index`), Trends, Goals, More. `more/` is a Stack with the settings-like
+Root = tabs (`expo-router/js-tabs`): Overview (`index`), Trends, Goals, Games, More. `games/` is a
+Stack (list + full-screen puzzle, tab bar hidden while playing). `more/` is a Stack with the settings-like
 screens. Icons: Ionicons from `@expo/vector-icons`. Shared UI in `src/components/` and `src/ui/`; non-route code
 lives outside `src/app/`.
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
-import { useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { handleResponse, rescheduleReminders } from '../notifications/reminders';
 import { Tabs } from 'expo-router/js-tabs';
@@ -37,7 +37,7 @@ function Reminders() {
     handled.current = key;
     handleResponse(db, response).then((to) => {
       Notifications.clearLastNotificationResponseAsync();
-      router.navigate(to);
+      router.navigate(to, { withAnchor: true });
     });
   }, [db, response, router]);
 
@@ -45,6 +45,9 @@ function Reminders() {
 }
 
 export default function RootLayout() {
+  // No tab bar while a puzzle is open: the whole screen is the game.
+  const segments = useSegments() as string[];
+  const playing = segments[0] === 'games' && segments.length > 1 && segments[1] !== 'index';
   return (
     // All health data lives in this on-device SQLite database. No server involved.
     <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
@@ -55,12 +58,17 @@ export default function RootLayout() {
           tabBarActiveTintColor: colors.accent,
           tabBarInactiveTintColor: colors.muted,
           headerStyle: { backgroundColor: colors.bg },
+          tabBarStyle: playing ? { display: 'none' } : undefined,
           sceneStyle: { backgroundColor: colors.bg },
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Overview', tabBarIcon: icon('home', 'home-outline') }} />
         <Tabs.Screen name="trends" options={{ title: 'Trends', tabBarIcon: icon('stats-chart', 'stats-chart-outline') }} />
         <Tabs.Screen name="goals" options={{ title: 'Goals', tabBarIcon: icon('flag', 'flag-outline') }} />
+        <Tabs.Screen
+          name="games"
+          options={{ title: 'Games', headerShown: false, tabBarIcon: icon('extension-puzzle', 'extension-puzzle-outline') }}
+        />
         <Tabs.Screen
           name="more"
           options={{
