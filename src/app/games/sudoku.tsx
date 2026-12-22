@@ -3,12 +3,12 @@ import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, useWin
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { deletePlay, listCheckIns, listGoals, listPlays, upsertPlay } from '../../data/repo';
-import { completePlay, isGameGoal, openSudoku, startSudoku, SUDOKU, type SudokuPlay } from '../../games/plays';
+import { deletePlay, listPlays, upsertPlay } from '../../data/repo';
+import { SUDOKU } from '../../games/games';
+import { completePlay, goalMessage, openSudoku, startSudoku, type SudokuPlay } from '../../games/plays';
 import {
   bit, clashes, hint, isSolved, levelLabel, parseGrid, PEERS, setCell, toggleNote, type Hint, type SudokuLevel, type SudokuState,
 } from '../../games/sudoku';
-import { habitProgress } from '../../goals/habit';
 import { rescheduleReminders } from '../../notifications/reminders';
 import { clock } from '../../ui/format';
 import { colors, s } from '../../ui/theme';
@@ -130,12 +130,9 @@ export default function SudokuScreen() {
   async function finish(p: SudokuPlay) {
     const others = (await listPlays(db, SUDOKU)).filter((x) => x.completedAt && x.level === p.level && !x.hints);
     await completePlay(db, p);
-    const goal = (await listGoals(db)).find((g) => g.status === 'active' && isGameGoal(g));
-    const progress = goal ? habitProgress(goal, await listCheckIns(db, goal.id)) : null;
     setResult({
       best: !p.hints && others.length > 0 && others.every((x) => x.seconds > p.seconds),
-      goal: progress?.current?.status === 'hit'
-        ? `Counts for your goal ✓${progress.streak > 1 ? ` ${progress.streak} in a row.` : ''}` : null,
+      goal: await goalMessage(db, SUDOKU),
     });
     rescheduleReminders(db); // solved: no reminder tonight
   }

@@ -1,39 +1,49 @@
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { listCheckIns, listGoals, listPlays } from '../../data/repo';
+import { listPlays } from '../../data/repo';
 import type { GamePlay, Goal } from '../../data/schema';
-import { addSudokuGoal, isGameGoal, SUDOKU } from '../../games/plays';
+import { gameInfo, QUICK_LOOK, SUDOKU, type GameInfo } from '../../games/games';
+import { addGameGoal, runningGoal, type QuickLookPlay } from '../../games/plays';
+import { sceneLabel, SESSION_SECONDS } from '../../games/quickLook';
 import { SUDOKU_LEVELS } from '../../games/sudoku';
-import { habitProgress, isoDate, type HabitProgress } from '../../goals/habit';
+import type { HabitProgress } from '../../goals/habit';
 import { ensurePermission, rescheduleReminders } from '../../notifications/reminders';
 import { HabitCheckIn } from '../../components/HabitCheckIn';
 import { clock } from '../../ui/format';
 import { colors, s } from '../../ui/theme';
 
-export default function GamesScreen() {
-  const db = useSQLiteContext();
+function Row({ title, sub, href }: { title: string; sub?: string | null; href: Href }) {
   const router = useRouter();
-  const [plays, setPlays] = useState<GamePlay[]>([]);
+  return (
+    <Pressable accessibilityRole="button" onPress={() => router.push(href)}
+      style={({ pressed }) => [
+        s.row, { paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.border }, pressed && { opacity: 0.6 },
+      ]}>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.text, { fontWeight: '600' }]}>{title}</Text>
+        {sub ? <Text style={s.muted}>{sub}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+/** The running goal for a game, or a one-tap way to make one. */
+function GoalLine({ game }: { game: GameInfo }) {
+  const db = useSQLiteContext();
   const [running, setRunning] = useState<{ goal: Goal; progress: HabitProgress } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [adding, setAdding] = useState(false);
-
-  const load = useCallback(async () => {
-    setPlays(await listPlays(db, SUDOKU));
-    const goal = (await listGoals(db)).find((g) => g.status === 'active' && isGameGoal(g));
-    const progress = goal ? habitProgress(goal, await listCheckIns(db, goal.id)) : null;
-    setRunning(goal && progress && isoDate(new Date()) <= progress.endDate ? { goal, progress } : null);
-    setLoaded(true);
-  }, [db]);
+  const load = useCallback(async () => { setRunning(await runningGoal(db, game.key)); setLoaded(true); }, [db, game.key]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  async function makeDaily() {
+  async function add() {
     setAdding(true);
     try {
-      await addSudokuGoal(db, { everyDays: 1, lengthDays: 30 });
+      await addGameGoal(db, game.key, { everyDays: 1, lengthDays: game.goalDays });
       await load();
       await ensurePermission();
       await rescheduleReminders(db);
@@ -42,57 +52,74 @@ export default function GamesScreen() {
     }
   }
 
-  const p = running?.progress;
+  if (!loaded) return null;
+  if (!running) {
+    return (
+      <Pressable style={[s.buttonOutline, { marginTop: 10 }, adding && { opacity: 0.6 }]} disabled={adding} onPress={add}>
+        <Text style={s.buttonOutlineText}>Make it a goal: daily for {game.goalDays} days</Text>
+      </Pressable>
+    );
+  }
+  const p = running.progress;
+  return (
+    <View style={{ marginTop: 10, gap: 4 }}>
+      <Text style={s.text}>
+        Your goal
+        <Text style={s.muted}>  day {Math.max(1, p.day)} of {p.totalDays}{p.streak > 1 ? ` · ${p.streak} in a row` : ''}</Text>
+      </Text>
+      <HabitCheckIn goal={running.goal} progress={p} onChanged={load} />
+    </View>
+  );
+}
+
+export default function GamesScreen() {
+  const db = useSQLiteContext();
+  const [sudoku, setSudoku] = useState<GamePlay[]>([]);
+  const [quick, setQuick] = useState<QuickLookPlay[]>([]);
+
+  useFocusEffect(useCallback(() => {
+    listPlays(db, SUDOKU).then(setSudoku);
+    listPlays(db, QUICK_LOOK).then((p) => setQuick(p as QuickLookPlay[]));
+  }, [db]));
+
+  // Quick Look: where you are, and progress within the same scene (flash times don't compare across scenes).
+  const open = quick.find((x) => !x.completedAt && x.seconds >= 1);
+  const done = quick.filter((x) => x.completedAt);
+  const last = done[0];
+  const first = last && [...done].reverse().find((x) => x.level === last.level);
+  const quickSub = [
+    open ? `Continue, ${clock(Math.max(0, SESSION_SECONDS - open.seconds))} left` : null,
+    last ? `${sceneLabel(last.level)}: ${first && first !== last ? `from ${first.state.resultMs} ` : ''}` +
+      `${first && first !== last ? 'to ' : ''}${last.state.resultMs} ms` : null,
+  ].filter(Boolean).join(' · ');
+
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={[s.card, { gap: 0 }]}>
+        <Text style={s.h2}>Quick Look</Text>
+        <Text style={s.muted}>Catch what flashes by. It speeds up as you do.</Text>
+        <Row title="10-minute session" sub={quickSub || null} href="/games/quick-look" />
+        <GoalLine game={gameInfo(QUICK_LOOK)!} />
+      </View>
+
+      <View style={[s.card, { gap: 0 }]}>
         <Text style={s.h2}>Sudoku</Text>
-        <Text style={[s.muted, { marginBottom: 4 }]}>Every puzzle can be solved by logic, never by guessing.</Text>
-        {SUDOKU_LEVELS.map(({ key, label }, i) => {
-          const mine = plays.filter((x) => x.level === key);
-          const open = mine.find((x) => !x.completedAt);
+        <Text style={s.muted}>Every puzzle can be solved by logic, never by guessing.</Text>
+        {SUDOKU_LEVELS.map(({ key, label }) => {
+          const mine = sudoku.filter((x) => x.level === key);
+          const paused = mine.find((x) => !x.completedAt);
           const solved = mine.filter((x) => x.completedAt);
           const clean = solved.filter((x) => !x.hints); // best time only counts without hints
           const best = clean.length ? Math.min(...clean.map((x) => x.seconds)) : null;
           const sub = [
-            open && open.seconds >= 1 ? `Continue at ${clock(open.seconds)}` : null,
+            paused && paused.seconds >= 1 ? `Continue at ${clock(paused.seconds)}` : null,
             solved.length ? `${solved.length} solved${best != null ? `, best ${clock(best)}` : ''}` : null,
           ].filter(Boolean).join(' · ');
-          return (
-            <Pressable key={key} accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/games/sudoku', params: { level: key } })}
-              style={({ pressed }) => [
-                s.row, { paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderColor: colors.border }, pressed && { opacity: 0.6 },
-              ]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.text, { fontWeight: '600' }]}>{label}</Text>
-                {sub ? <Text style={s.muted}>{sub}</Text> : null}
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </Pressable>
-          );
+          return <Row key={key} title={label} sub={sub} href={{ pathname: '/games/sudoku', params: { level: key } }} />;
         })}
+        <GoalLine game={gameInfo(SUDOKU)!} />
       </View>
-
-      {loaded && (running && p ? (
-        <View style={s.card}>
-          <Text style={s.h2}>Your goal</Text>
-          <Text style={s.text}>
-            {running.goal.title}
-            <Text style={s.muted}>  day {Math.max(1, p.day)} of {p.totalDays}{p.streak > 1 ? ` · ${p.streak} in a row` : ''}</Text>
-          </Text>
-          <HabitCheckIn goal={running.goal} progress={p} onChanged={load} />
-        </View>
-      ) : (
-        <View style={s.card}>
-          <Text style={s.h2}>Make it a daily goal</Text>
-          <Text style={s.text}>One Sudoku a day for 30 days. Solving a puzzle checks the day off.</Text>
-          <Pressable style={[s.button, adding && { opacity: 0.6 }]} disabled={adding} onPress={makeDaily}>
-            <Text style={s.buttonText}>Start today</Text>
-          </Pressable>
-          <Text style={s.muted}>For another rhythm or length, add a Brain game goal under Goals.</Text>
-        </View>
-      ))}
+      <Text style={s.muted}>For another rhythm or length, add a Brain game goal under Goals.</Text>
     </ScrollView>
   );
 }

@@ -17,7 +17,7 @@ import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { getMeta, listCheckIns, listGoals, setCheckIn, setMeta } from '../data/repo';
 import type { Goal } from '../data/schema';
-import { isGameGoal } from '../games/plays';
+import { gameInfo, gameOf, QUICK_LOOK, type GameInfo } from '../games/games';
 import { addDays, habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 
 const DAYS_AHEAD = 14;
@@ -110,6 +110,34 @@ function at(date: string, minutes: number): Date {
   return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60);
 }
 
+/**
+ * Quick Look: a nudge to do a short refresher about one and three years after a run of it. In the trial this kind of
+ * training comes from, only people who also got refreshers at those times had fewer dementia diagnoses.
+ */
+const REFRESH_AFTER_DAYS = [335, 1065];
+
+async function scheduleRefreshers(db: SQLiteDatabase, goals: Goal[], time: number) {
+  const runs = goals.filter((g) => gameOf(g)?.key === QUICK_LOOK && g.status !== 'dropped');
+  if (!runs.length) return;
+  const today = isoDate(new Date());
+  const all = await Promise.all(runs.map(async (g) => habitProgress(g, await listCheckIns(db, g.id))));
+  if (all.some((p, i) => runs[i].status === 'active' && today <= p.endDate)) return; // in the middle of a run
+  // Count from the first run that was mostly kept.
+  const first = all.filter((p) => p.hits >= p.blocks.length / 2).map((p) => p.endDate).sort()[0];
+  if (!first) return;
+  for (const days of REFRESH_AFTER_DAYS) {
+    const when = at(addDays(first, days), time);
+    if (when.getTime() <= Date.now() + 60_000) continue;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Time for a refresher', body: 'A week or two of your brain game keeps the training fresh.',
+        data: { kind: 'refresher', game: QUICK_LOOK },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+    });
+  }
+}
+
 /** Cancels and re-plans all reminders. Quiet: never throws (reminders are a nice-to-have). */
 export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
   try {
@@ -118,8 +146,11 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
     const settings = await getReminderSettings(db);
     if (!settings.enabled || !(await permissionGranted())) return;
 
+    const goals = await listGoals(db);
+    await scheduleRefreshers(db, goals, settings.time);
+
     const habits: { goal: Goal; progress: HabitProgress }[] = [];
-    for (const g of await listGoals(db)) {
+    for (const g of goals) {
       if (g.status !== 'active' || g.metric !== 'habit') continue;
       habits.push({ goal: g, progress: habitProgress(g, await listCheckIns(db, g.id)) });
     }
@@ -135,10 +166,10 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
       const due = dueOn(date, habits);
       if (due.length) {
         const single = due.length === 1 ? due[0] : null;
-        const game = single && isGameGoal(single) ? single.activityType : null;
+        const game = single ? gameOf(single)?.key ?? null : null;
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: game ? 'Time for a puzzle' : "Time for today's check-in",
+            title: game ? 'Time for your brain game' : "Time for today's check-in",
             body: settings.showNames
               ? due.map((g) => g.title).join(' · ')
               : game ? "Today's is waiting for you."
@@ -172,10 +203,11 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
  * Handles a tap on a reminder. Yes / No buttons save the answer for that day.
  * Returns where to go: the Goals tab for "finished", the puzzle for a brain game, otherwise Overview.
  */
-export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals' | '/games/sudoku'> {
+export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals' | GameInfo['route']> {
   const data = r.notification.request.content.data as { kind?: string; date?: string; goalId?: string | null; game?: string | null } | undefined;
   if (data?.kind === 'finished') return '/goals';
-  if (data?.game) return '/games/sudoku';
+  const game = gameInfo(data?.game);
+  if (game) return game.route;
   if (data?.kind === 'check-in' && data.goalId && data.date &&
       (r.actionIdentifier === ACTION_YES || r.actionIdentifier === ACTION_NO)) {
     await setCheckIn(db, data.goalId, data.date, r.actionIdentifier === ACTION_YES);

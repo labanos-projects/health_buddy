@@ -17,6 +17,7 @@ export default function GamesLayout() {
     >
       <Stack.Screen name="index" options={{ title: 'Games' }} />
       <Stack.Screen name="sudoku" options={{ title: 'Sudoku' }} />
+      <Stack.Screen name="quick-look" options={{ title: 'Quick Look' }} />
     </Stack>
   );
 }

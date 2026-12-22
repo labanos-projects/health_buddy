@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { setCheckIn } from '../data/repo';
 import { rescheduleReminders } from '../notifications/reminders';
-import { isGameGoal } from '../games/plays';
+import { gameOf, type GameInfo } from '../games/games';
 import type { Goal } from '../data/schema';
 import { addDays, isoDate, type HabitProgress } from '../goals/habit';
 import { colors, s } from '../ui/theme';
@@ -36,15 +36,15 @@ function Answer({ goalId, date, label, value, onChanged }: {
   );
 }
 
-/** Brain games answer themselves: solving a puzzle counts, so there's a Play button instead of Yes / No. */
-function GameCheckIn({ done, nextRound }: { done: boolean; nextRound: string | null }) {
+/** Brain games answer themselves: finishing one counts, so there's a Play button instead of Yes / No. */
+function GameCheckIn({ game, done, nextRound }: { game: GameInfo; done: boolean; nextRound: string | null }) {
   const router = useRouter();
   return (
     <View style={[s.row, { justifyContent: 'space-between' }]}>
       <Text style={[s.muted, { flex: 1 }]}>
-        {done ? `Solved ✓${nextRound ? ` Next round starts ${nextRound}.` : ''}` : 'Solve one and it counts'}
+        {done ? `${game.done}${nextRound ? ` Next round starts ${nextRound}.` : ''}` : game.counts}
       </Text>
-      <Pressable onPress={() => router.navigate('/games/sudoku', { withAnchor: true })} accessibilityRole="button"
+      <Pressable onPress={() => router.navigate(game.route, { withAnchor: true })} accessibilityRole="button"
         style={[done ? s.buttonOutline : s.button, { paddingVertical: 8 }]}>
         <Text style={done ? s.buttonOutlineText : s.buttonText}>{done ? 'Play another' : 'Play'}</Text>
       </Pressable>
@@ -63,10 +63,11 @@ export function HabitCheckIn({ goal, progress, onChanged }: { goal: Goal; progre
   const p = progress;
   if (today < p.startDate) return <Text style={s.muted}>Starts {p.startDate}</Text>;
 
-  if (isGameGoal(goal)) {
+  const game = gameOf(goal);
+  if (game) {
     if (today > p.endDate) return null;
     const next = every > 1 && p.current && p.current.end < p.endDate ? addDays(p.current.end, 1) : null;
-    return <GameCheckIn done={p.current?.status === 'hit'} nextRound={next} />;
+    return <GameCheckIn game={game} done={p.current?.status === 'hit'} nextRound={next} />;
   }
 
   const showYesterday = yesterday >= p.startDate && yesterday <= p.endDate && !p.answers.has(yesterday);
