@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import * as Application from 'expo-application';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { counts } from '../../data/repo';
 import { appleHealthAvailable, getLastSync } from '../../health/appleHealth';
@@ -89,6 +90,10 @@ export default function MoreScreen() {
         On this phone: {c.activities.toLocaleString()} activities · {c.golf} golf rounds · {c.sleep.toLocaleString()} nights ·{' '}
         {c.measurements.toLocaleString()} measurements · {c.goals} goals. Stored only on this phone and, if you turn it on,
         in your own iCloud.
+      </Text>
+      {/* From the installed app itself, so it always matches what TestFlight shows. */}
+      <Text style={[s.muted, { textAlign: 'center', marginTop: 8 }]} selectable>
+        Health Buddy {Application.nativeApplicationVersion ?? '–'} ({Application.nativeBuildVersion ?? '–'})
       </Text>
     </ScrollView>
   );
