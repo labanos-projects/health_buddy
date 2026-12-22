@@ -6,15 +6,20 @@
  * morning), so there the higher total wins.
  */
 export interface StepDay { date: string; steps: number }
-export interface StoredSteps { date: string; value: number; source: string }
+export interface StoredSteps { date: string; value: number; source: string; origin: string | null }
 
-export function stepsToStore(fromApple: StepDay[], stored: StoredSteps[]): StepDay[] {
-  const others = new Map(stored.filter((r) => r.source !== 'apple_health').map((r) => [r.date, r]));
-  const lastOther = [...others.keys()].sort().pop();
-  return fromApple.filter(({ date, steps }) => {
-    if (steps <= 0) return false;
-    const other = others.get(date);
-    if (!other) return true;
-    return other.source !== 'manual' && date === lastOther && steps > other.value;
+/** Marks a day where Apple Health took over from an unfinished Garmin day, so the day before isn't taken for the last one. */
+export const COMPLETES = 'completes import';
+
+export function stepsToStore(fromApple: StepDay[], stored: StoredSteps[]): (StepDay & { origin: string | null })[] {
+  const isApple = (r: StoredSteps) => r.source === 'apple_health';
+  const byDate = new Map(stored.map((r) => [r.date, r]));
+  const lastImported = stored.filter((r) => !isApple(r) || r.origin === COMPLETES).map((r) => r.date).sort().pop();
+  return fromApple.flatMap(({ date, steps }) => {
+    if (steps <= 0) return [];
+    const have = byDate.get(date);
+    if (!have) return [{ date, steps, origin: null }];
+    if (isApple(have)) return [{ date, steps, origin: have.origin }];
+    return have.source !== 'manual' && date === lastImported && steps > have.value ? [{ date, steps, origin: COMPLETES }] : [];
   });
 }

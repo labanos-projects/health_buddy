@@ -218,10 +218,10 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     }
   }
 
-  const storedSteps = await db.getAllAsync<StoredSteps>("SELECT date, value, source FROM measurements WHERE kind = 'steps'");
-  const stepRows: Measurement[] = await Promise.all(stepsToStore(appleSteps, storedSteps).map(async ({ date, steps }) => ({
+  const storedSteps = await db.getAllAsync<StoredSteps>("SELECT date, value, source, origin FROM measurements WHERE kind = 'steps'");
+  const stepRows: Measurement[] = await Promise.all(stepsToStore(appleSteps, storedSteps).map(async ({ date, steps, origin }) => ({
     id: await stableId(`apple_health:steps:${date}`), createdAt: now, updatedAt: now, source: 'apple_health' as const,
-    date, kind: 'steps', value: steps, unit: 'steps', origin: null,
+    date, kind: 'steps', value: steps, unit: 'steps', origin,
   })));
 
   const sleepRows = await buildSleepNights(sleepSamples, now, (date) => stableId(`apple_health:sleep:${date}`));
