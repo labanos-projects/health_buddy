@@ -1,7 +1,7 @@
 /**
  * Apple Health import (read-only).
  *
- * Reads workouts, sleep, weight, resting heart rate and VO2max from HealthKit into the on-device database.
+ * Reads workouts, sleep, steps, weight, resting heart rate and VO2max from HealthKit into the on-device database.
  * Nothing leaves the phone. Garmin data arrives here via Garmin Connect → Apple Health.
  *
  * Idempotent: rows imported from Apple Health use the HealthKit sample UUID as their id (sleep nights get a
@@ -15,15 +15,19 @@ import {
   isHealthDataAvailable,
   queryCategorySamples,
   queryQuantitySamples,
+  queryStatisticsCollectionForQuantity,
   queryStatisticsForQuantity,
   queryWorkoutSamples,
   requestAuthorization,
 } from '@kingstinct/react-native-healthkit';
 import type { Activity, Measurement } from '../data/schema';
 import { buildSleepNights, localDate } from './sleep';
+import { stepsToStore, type StepDay, type StoredSteps } from './steps';
 import { getMeta, setMeta, upsertImportedActivity, upsertImportedMeasurement, upsertSleep } from '../data/repo';
 
 const LAST_SYNC_KEY = 'appleHealth.lastSync';
+/** Set once steps have been read all the way back (they were added after the first syncs) */
+const STEPS_READ_KEY = 'appleHealth.stepsRead';
 /** How far back the first sync reaches. */
 const FIRST_SYNC_DAYS = 730;
 /** Later syncs re-read a few days back, so late-arriving data (e.g. a delayed Garmin sync) is caught. */
@@ -36,6 +40,7 @@ const READ_TYPES = [
   'HKQuantityTypeIdentifierRestingHeartRate',
   'HKQuantityTypeIdentifierVO2Max',
   'HKQuantityTypeIdentifierHeartRate',
+  'HKQuantityTypeIdentifierStepCount',
 ] as const;
 
 export function appleHealthAvailable(): boolean {
@@ -55,6 +60,7 @@ export interface SyncResult {
   workouts: number;
   sleepNights: number;
   measurements: number;
+  stepDays: number;
   since: string;
 }
 
@@ -111,6 +117,22 @@ const WORKOUT_TYPES: Partial<Record<WorkoutActivityType, string>> = {
 const originOf = (s: { sourceRevision?: { source?: { name?: string } } }) =>
   s.sourceRevision?.source?.name ?? null;
 
+// ---------- steps ----------
+
+/**
+ * One total per day. Apple Health combines the sources (watch, iPhone) itself, so steps counted by both count once:
+ * the same number as in the Health app.
+ */
+async function readSteps(since: Date): Promise<StepDay[]> {
+  const midnight = new Date(since.getFullYear(), since.getMonth(), since.getDate());
+  const days = await queryStatisticsCollectionForQuantity(
+    'HKQuantityTypeIdentifierStepCount', ['cumulativeSum'], midnight, { day: 1 },
+    { unit: 'count', filter: { date: { startDate: midnight } } },
+  );
+  return days.flatMap((d) => (d.startDate && d.sumQuantity
+    ? [{ date: localDate(d.startDate), steps: Math.round(d.sumQuantity.quantity) }] : []));
+}
+
 // ---------- sync ----------
 
 /**
@@ -136,6 +158,15 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     queryQuantitySamples('HKQuantityTypeIdentifierRestingHeartRate', { limit: 0, ascending: true, unit: 'count/min', filter: dateFilter }),
     queryQuantitySamples('HKQuantityTypeIdentifierVO2Max', { limit: 0, ascending: true, unit: 'ml/(kg*min)', filter: dateFilter }),
   ]);
+
+  // The first time all the way back, so days missed before steps were read here are filled in too.
+  const stepsReadBefore = (await getMeta(db, STEPS_READ_KEY)) != null;
+  let appleSteps: StepDay[] = [];
+  try {
+    appleSteps = await readSteps(stepsReadBefore ? since : new Date(Date.now() - FIRST_SYNC_DAYS * 86400_000));
+  } catch {
+    // Steps may never stop the rest of the sync; the next one tries again.
+  }
 
   const now = new Date().toISOString();
   let measurementCount = 0;
@@ -187,12 +218,21 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     }
   }
 
+  const storedSteps = await db.getAllAsync<StoredSteps>("SELECT date, value, source FROM measurements WHERE kind = 'steps'");
+  const stepRows: Measurement[] = await Promise.all(stepsToStore(appleSteps, storedSteps).map(async ({ date, steps }) => ({
+    id: await stableId(`apple_health:steps:${date}`), createdAt: now, updatedAt: now, source: 'apple_health' as const,
+    date, kind: 'steps', value: steps, unit: 'steps', origin: null,
+  })));
+
   const sleepRows = await buildSleepNights(sleepSamples, now, (date) => stableId(`apple_health:sleep:${date}`));
 
   await db.withTransactionAsync(async () => {
     for (const a of activityRows) await upsertImportedActivity(db, a);
     for (const m of measurementRows) { await upsertImportedMeasurement(db, m); measurementCount++; }
+    for (const m of stepRows) await upsertImportedMeasurement(db, m);
     for (const n of sleepRows) await upsertSleep(db, n);
+    // Nothing at all usually means steps aren't allowed yet: then look all the way back again next time.
+    if (appleSteps.length) await setMeta(db, STEPS_READ_KEY, syncStartedAt);
     await setMeta(db, LAST_SYNC_KEY, syncStartedAt);
   });
 
@@ -200,6 +240,7 @@ export async function syncAppleHealth(db: SQLiteDatabase): Promise<SyncResult> {
     workouts: activityRows.length,
     sleepNights: sleepRows.length,
     measurements: measurementCount,
+    stepDays: stepRows.length,
     since: localDate(since),
   };
 }

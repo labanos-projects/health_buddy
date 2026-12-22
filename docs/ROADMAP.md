@@ -5,7 +5,7 @@ Built step by step. Each step leaves a usable app; later steps build on earlier 
 | # | Step | Status |
 |---|------|--------|
 | 1 | **Foundation**: Expo app, on-device SQLite, data model with UUIDs + timestamps, Log / Goals / My data screens | ✅ Skeleton in place |
-| 2 | **Apple Health import** (iOS): read workouts, sleep (with stages), weight, resting HR, VO2max. Garmin data arrives via Garmin Connect → Apple Health, so no Garmin API and no server | ✅ 0.2.0. Daily steps come from the Garmin export (0.3.0); steps from Apple Health still to do |
+| 2 | **Apple Health import** (iOS): read workouts, sleep (with stages), weight, resting HR, VO2max. Garmin data arrives via Garmin Connect → Apple Health, so no Garmin API and no server | ✅ 0.2.0. Daily steps come from the Garmin export (0.3.0) and, for days it doesn't cover, Apple Health (0.14.2) |
 | 2b | **Garmin export import** (0.3.0): pick the zip from Garmin's "Export your data" email; activities, golf rounds (course, strokes, Stableford, handicap), sleep, steps, resting HR, weight, VO2max. Only the needed JSON files are read from the zip, on the phone. Same workout from Apple Health and Garmin is stored once | ✅ |
 | 2c | **Garmin Personal API (Peter's own data)**: `tools/garmin_personal_api.py` runs on a Mac, reads the key from the Keychain, pulls activities, sleep, steps, resting HR, weight, VO2max and writes a Health Buddy import file to iCloud Drive. Golf isn't in the Personal API (export only) | ✅ script; first run pending |
 | 3 | **Export / import / delete**: one open JSON file via the share sheet, merge-on-import, delete everything | ✅ First version in place |

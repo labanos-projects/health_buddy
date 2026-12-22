@@ -14,7 +14,7 @@ import { Meter } from '../components/Meter';
 import { HabitCheckIn } from '../components/HabitCheckIn';
 import { gameOf } from '../games/games';
 import { onCheckInsChanged } from '../notifications/reminders';
-import { habitProgress, isoDate, type HabitProgress } from '../goals/habit';
+import { addDays, habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 import { dayLabel, hm, originLabel, thousands } from '../ui/format';
 import { colors, s } from '../ui/theme';
 
@@ -57,7 +57,7 @@ export default function OverviewScreen() {
   const load = useCallback(async () => {
     const by = await getBirthYear(db);
     setNight((await listSleep(db, 1))[0] ?? null);
-    setSteps(await listMeasurements(db, 'steps', 7));
+    setSteps(await listMeasurements(db, 'steps', 8));
     setRhr((await listMeasurements(db, 'resting_hr', 1))[0] ?? null);
     setVo2((await listMeasurements(db, 'vo2max', 1))[0] ?? null);
     setRecent(await listActivities(db, 5));
@@ -112,7 +112,10 @@ export default function OverviewScreen() {
   useFocusEffect(useCallback(() => { load(); autoSync(); }, [load, autoSync]));
   useEffect(() => onCheckInsChanged(load), [load]);
 
-  const stepsAvg = steps.length ? steps.reduce((t, m) => t + m.value, 0) / steps.length : null;
+  // The last 7 full days: today isn't over yet, and days without data don't reach further back.
+  const today = isoDate(new Date());
+  const fullDays = steps.filter((m) => m.date < today && m.date >= addDays(today, -7));
+  const stepsAvg = fullDays.length ? fullDays.reduce((t, m) => t + m.value, 0) / fullDays.length : null;
   const empty = loaded && !night && !steps.length && !recent.length && !golf && !habits.length;
 
   if (empty) {
