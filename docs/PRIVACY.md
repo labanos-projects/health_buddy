@@ -14,6 +14,7 @@ These are design rules for the code, not legal text.
    In use today: the workout composer (`src/workouts/compose.ts`). It sends only the text the user typed to
    our service on Google Cloud Run (`fitness_buddy` repo), which passes it to Google's Gemini and stores nothing; asked once, before first use. Exercise pictures
    are downloaded from the same server, all built-in ones at once, so it can't tell which workouts someone does.
+   The optional app lock (`src/lock/`) is local: the phone checks Face ID, Touch ID or passcode and only answers yes or no.
 6. **Collect only what a feature needs.** Request health permissions per data type, not "everything".
 
 Why it matters: under GDPR, health data is a special category (Art. 9). Not holding it keeps

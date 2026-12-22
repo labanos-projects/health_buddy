@@ -2,7 +2,7 @@
   "expo": {
     "name": "Health Buddy",
     "slug": "health-buddy",
-    "version": "0.14.3",
+    "version": "0.15.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -47,6 +47,12 @@
           "microphonePermission": "Health Buddy does not use the microphone.",
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Health Buddy uses Face ID to unlock the app, if you turn on the app lock."
         }
       ]
     ],
