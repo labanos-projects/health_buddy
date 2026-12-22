@@ -9,6 +9,7 @@ import type { Goal, GoalKind, GoalMetric } from '../data/schema';
 import {
   addDays, describeHabit, habitEndDate, habitProgress, isoDate, lengthLabel, roundLength, unitLabel, type HabitProgress,
 } from '../goals/habit';
+import { addSudokuGoal } from '../games/plays';
 import { HabitCheckIn } from '../components/HabitCheckIn';
 import { ensurePermission, onCheckInsChanged, rescheduleReminders } from '../notifications/reminders';
 import {
@@ -18,13 +19,14 @@ import { CHART } from '../ui/BarChart';
 import { Meter } from '../components/Meter';
 import { colors, s } from '../ui/theme';
 
-type Kind = GoalKind | 'other';
+type Kind = GoalKind | 'game' | 'other';
 const KINDS: { key: Kind; label: string }[] = [
   { key: 'sleep', label: 'Sleep' },
   { key: 'steps', label: 'Steps' },
   { key: 'pulse', label: 'Pulse up' },
   { key: 'activity', label: 'Activity' },
   { key: 'habit', label: 'Habit' },
+  { key: 'game', label: 'Brain game' },
   { key: 'other', label: 'Other' },
 ];
 const HABIT_EVERY = [
@@ -284,7 +286,7 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
   }, [db]);
 
   useEffect(() => {
-    if (kind === 'other' || kind === 'habit' || (kind === 'activity' && !activityType) || (kind === 'pulse' && !birthYear)) {
+    if (kind === 'other' || kind === 'habit' || kind === 'game' || (kind === 'activity' && !activityType) || (kind === 'pulse' && !birthYear)) {
       setSuggestion(null); setTarget(null); return;
     }
     suggestTarget(db, kind, activityType ?? undefined, birthYear).then((sg) => { setSuggestion(sg); setTarget(sg.target); });
@@ -302,7 +304,11 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
   const habitStart = addDays(isoDate(new Date()), startTomorrow ? 1 : 0);
 
   async function save() {
-    if (kind === 'habit') {
+    if (kind === 'game') {
+      if (!(Number(lengthInput) > 0)) return;
+      await addSudokuGoal(db, { everyDays, lengthDays: habitLength, startTomorrow, why });
+      await ensurePermission();
+    } else if (kind === 'habit') {
       if (!title.trim() || !(Number(lengthInput) > 0)) return;
       await addGoal(db, {
         title, why, metric: 'habit', everyDays, lengthDays: habitLength, startDate: habitStart,
@@ -385,11 +391,17 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
         <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="e.g. Learn to swim crawl" />
       )}
 
-      {kind === 'habit' && (
+      {(kind === 'habit' || kind === 'game') && (
         <>
-          <Text style={s.text}>Something you answer yes or no to: you check in each day.</Text>
-          <TextInput style={s.input} value={title} onChangeText={setTitle}
-            placeholder="e.g. No sugar · No alcohol · Back stretches" />
+          {kind === 'game' ? (
+            <Text style={s.text}>Play Sudoku. Solving a puzzle checks the day off by itself.</Text>
+          ) : (
+            <>
+              <Text style={s.text}>Something you answer yes or no to: you check in each day.</Text>
+              <TextInput style={s.input} value={title} onChangeText={setTitle}
+                placeholder="e.g. No sugar · No alcohol · Back stretches" />
+            </>
+          )}
           <Text style={s.muted}>How often</Text>
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             {HABIT_EVERY.map((e) => (
@@ -421,7 +433,7 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
           </View>
           {Number(lengthInput) > 0 && (
             <Text style={s.muted}>
-              {title.trim() || 'Your habit'}, {describeHabit(everyDays, habitLength)}: {habitStart} – {habitEndDate(habitStart, habitLength)}.
+              {kind === 'game' ? 'Play Sudoku' : title.trim() || 'Your habit'}, {describeHabit(everyDays, habitLength)}: {habitStart} – {habitEndDate(habitStart, habitLength)}.
               {' '}You can extend it when it's done.
             </Text>
           )}

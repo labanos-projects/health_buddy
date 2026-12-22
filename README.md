@@ -15,13 +15,14 @@ holds it. See [docs/PRIVACY.md](docs/PRIVACY.md) for the principles and [docs/RO
 ## Structure
 
 ```
-src/app/          screens (Expo Router): tabs Overview, Trends, Goals, More (stack: log, health, garmin, backup, data)
+src/app/          screens (Expo Router): tabs Overview, Trends, Goals, Games (stack: sudoku), More (stack: log, health, garmin, backup, data)
 src/data/schema.ts  types + SQLite migrations (append-only)
 src/data/db.ts      opens/migrates the database
 src/data/repo.ts    reads/writes
 src/data/exportImport.ts  open JSON export, merge-on-import
 src/health/         Apple Health import (appleHealth.ts) and sleep-night logic (sleep.ts)
 src/garmin/         Garmin export import: zip reader (zip.ts), parser (parse.ts), on-device glue (importGarmin.ts)
+src/games/          brain games: Sudoku engine (sudoku.ts), saved games and game goals (plays.ts)
 src/ui/theme.ts     shared styles
 ```
 

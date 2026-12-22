@@ -10,12 +10,14 @@
  *
  * Lock screen: neutral text by default ("Time for today's check-in"); habit names only if the user turns it on.
  * Yes / No buttons on the notification when exactly one habit is due; they open the app, which saves the answer.
+ * A brain game that is the only thing due opens the puzzle instead: solving it is the answer.
  */
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { getMeta, listCheckIns, listGoals, setCheckIn, setMeta } from '../data/repo';
 import type { Goal } from '../data/schema';
+import { isGameGoal } from '../games/plays';
 import { addDays, habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 
 const DAYS_AHEAD = 14;
@@ -133,14 +135,16 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
       const due = dueOn(date, habits);
       if (due.length) {
         const single = due.length === 1 ? due[0] : null;
+        const game = single && isGameGoal(single) ? single.activityType : null;
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: "Time for today's check-in",
+            title: game ? 'Time for a puzzle' : "Time for today's check-in",
             body: settings.showNames
               ? due.map((g) => g.title).join(' · ')
+              : game ? "Today's is waiting for you."
               : due.length === 1 ? 'One habit is waiting for your answer.' : `${due.length} habits are waiting for your answer.`,
-            data: { kind: 'check-in', date, goalId: single?.id ?? null },
-            ...(single ? { categoryIdentifier: CATEGORY } : {}),
+            data: { kind: 'check-in', date, goalId: single?.id ?? null, game },
+            ...(single && !game ? { categoryIdentifier: CATEGORY } : {}),
           },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
         });
@@ -166,11 +170,12 @@ export async function rescheduleReminders(db: SQLiteDatabase): Promise<void> {
 
 /**
  * Handles a tap on a reminder. Yes / No buttons save the answer for that day.
- * Returns where to go: the Goals tab for "finished", otherwise Overview.
+ * Returns where to go: the Goals tab for "finished", the puzzle for a brain game, otherwise Overview.
  */
-export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals'> {
-  const data = r.notification.request.content.data as { kind?: string; date?: string; goalId?: string | null } | undefined;
+export async function handleResponse(db: SQLiteDatabase, r: Notifications.NotificationResponse): Promise<'/' | '/goals' | '/games/sudoku'> {
+  const data = r.notification.request.content.data as { kind?: string; date?: string; goalId?: string | null; game?: string | null } | undefined;
   if (data?.kind === 'finished') return '/goals';
+  if (data?.game) return '/games/sudoku';
   if (data?.kind === 'check-in' && data.goalId && data.date &&
       (r.actionIdentifier === ACTION_YES || r.actionIdentifier === ACTION_NO)) {
     await setCheckIn(db, data.goalId, data.date, r.actionIdentifier === ACTION_YES);

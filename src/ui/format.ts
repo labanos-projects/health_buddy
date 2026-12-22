@@ -18,3 +18,11 @@ export function dayLabel(date: string): string {
   if (diff === 1) return 'Yesterday';
   return dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
+
+/** Seconds as m:ss, or h:mm:ss from an hour. */
+export function clock(seconds: number): string {
+  const t = Math.floor(seconds);
+  const h = Math.floor(t / 3600);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h ? `${h}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}` : `${Math.floor(t / 60)}:${pad(t % 60)}`;
+}
