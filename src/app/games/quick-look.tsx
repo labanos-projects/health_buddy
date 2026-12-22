@@ -40,9 +40,17 @@ const STAR = Array.from({ length: 10 }, (_, i) => {
   return `${i ? 'L' : 'M'}${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 }).join('') + 'Z';
 
-/** A crescent with its open side to the left or right, about 16 units high, centred on 0,0. */
-function Moon({ facing, color = LIGHT }: { facing: Trial['moon']; color?: string }) {
-  return <Path d="M5.9 -7 A8 8 0 1 0 5.9 7 A7.2 7.2 0 0 1 5.9 -7Z" fill={color} transform={facing === 'left' ? 'scale(-1,1)' : undefined} />;
+/**
+ * Crescents with the open side to the left or right, about 16 units high, centred on 0,0.
+ * Two separate shapes on purpose: react-native-svg on iOS doesn't reset a removed `transform`, so a mirrored moon
+ * stayed mirrored in the next trial and the player saw the wrong one. Don't change transforms on a mounted shape.
+ */
+const MOONS: Record<Trial['moon'], string> = {
+  right: 'M5.9 -7 A8 8 0 1 0 5.9 7 A7.2 7.2 0 0 1 5.9 -7Z',
+  left: 'M-5.9 -7 A8 8 0 1 1 -5.9 7 A7.2 7.2 0 0 0 -5.9 -7Z',
+};
+function Moon({ facing }: { facing: Trial['moon'] }) {
+  return <Path d={MOONS[facing]} fill={LIGHT} />;
 }
 
 /** The picture that flashes. Drawn beforehand and only made visible, so the flash itself costs nothing. */
@@ -236,7 +244,10 @@ export default function QuickLookScreen() {
         <Animated.View style={[fill, { alignItems: 'center', justifyContent: 'center' }, crossStyle]} pointerEvents="none">
           <Text allowFontScaling={false} style={{ color: LIGHT, fontSize: 32, lineHeight: 36 }}>+</Text>
         </Animated.View>
-        <Animated.View style={[fill, pictureStyle]} pointerEvents="none"><Picture trial={trial} scene={play.state.scene} size={size} /></Animated.View>
+        <Animated.View style={[fill, pictureStyle]} pointerEvents="none">
+          {/* New for every trial, so nothing from the last one can linger. */}
+          <Picture key={`${play.state.trials}-${trial.moon}-${trial.star}`} trial={trial} scene={play.state.scene} size={size} />
+        </Animated.View>
         <Animated.View style={[fill, maskStyle]} pointerEvents="none"><Mask size={size} /></Animated.View>
 
         {phase === 'rest' && (
@@ -276,7 +287,7 @@ export default function QuickLookScreen() {
           <>
             <Text style={s.text}>
               {fresh
-                ? 'Look at the cross in the middle. A moon and a star flash by. Then say which way the moon faced, and where the star was.' +
+                ? 'Look at the cross in the middle. A moon and a star flash by. Then pick the moon you saw, and where the star was.' +
                   (play.state.scene > 0 ? ' The round planets are only there to distract you.' : '')
                 : 'Rest your eyes for a moment. Carry on when you are ready, or come back later today.'}
             </Text>
@@ -304,7 +315,7 @@ export default function QuickLookScreen() {
         {phase === 'star' && <Text style={[s.text, { textAlign: 'center' }]}>Where was the star? Tap the circle.</Text>}
         {phase === 'answer' && (
           <Text style={[s.text, { textAlign: 'center', fontWeight: '600', color: moonOk && starOk ? colors.accent : colors.danger }]}>
-            {moonOk && starOk ? '✓ Both right' : moonOk ? '✗ The star was elsewhere' : starOk ? '✗ The moon faced the other way' : '✗ Missed both'}
+            {moonOk && starOk ? '✓ Both right' : moonOk ? '✗ The star was elsewhere' : starOk ? '✗ It was the other moon' : '✗ Missed both'}
           </Text>
         )}
         {phase !== 'rest' && (
