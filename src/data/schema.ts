@@ -136,6 +136,40 @@ export interface GamePlay extends BaseRow {
   date: string | null;
 }
 
+export type WorkoutMode = 'timed' | 'sets';
+
+export interface WorkoutItem {
+  /** Slug of a built-in or custom exercise */
+  exercise: string;
+  /** Sets workouts only */
+  sets?: number;
+  /** Repetitions per set, or seconds when `unit` is "sec" (holds) */
+  reps?: number;
+  unit?: 'reps' | 'sec';
+}
+
+/** A workout the user saved. The ready-made ones live in src/workouts/library.ts. */
+export interface Workout extends BaseRow {
+  name: string;
+  description: string | null;
+  category: string;
+  mode: WorkoutMode;
+  /** Timed workouts: seconds of work per exercise */
+  workSec: number;
+  /** Seconds of rest between exercises (timed) or sets */
+  restSec: number;
+  items: WorkoutItem[];
+}
+
+/** An exercise that isn't built in, invented by the workout composer. */
+export interface CustomExercise extends BaseRow {
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  muscles: string[];
+}
+
 export interface AllData {
   activities: Activity[];
   measurements: Measurement[];
@@ -144,6 +178,8 @@ export interface AllData {
   golfRounds: GolfRound[];
   checkIns: CheckIn[];
   gamePlays: GamePlay[];
+  workouts: Workout[];
+  customExercises: CustomExercise[];
 }
 
 /**
@@ -285,6 +321,35 @@ export const MIGRATIONS: string[] = [
     date TEXT
   );
   CREATE INDEX idx_game_plays_game ON game_plays(game, updated_at);
+  `,
+  // 8: saved workouts and exercises made by the composer (items and muscles are JSON)
+  `
+  CREATE TABLE workouts (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    category TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    work_sec INTEGER NOT NULL,
+    rest_sec INTEGER NOT NULL,
+    items TEXT NOT NULL
+  );
+
+  CREATE TABLE custom_exercises (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL,
+    muscles TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX idx_custom_exercises_slug ON custom_exercises(slug);
   `,
 ];
 

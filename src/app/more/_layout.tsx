@@ -1,6 +1,9 @@
 import { Stack } from 'expo-router';
 import { colors } from '../../ui/theme';
 
+/** Screens opened from another tab still get the More list behind them. */
+export const unstable_settings = { initialRouteName: 'index' };
+
 export default function MoreLayout() {
   return (
     <Stack
@@ -13,6 +16,7 @@ export default function MoreLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'More' }} />
+      <Stack.Screen name="trends" options={{ title: 'Trends' }} />
       <Stack.Screen name="log" options={{ title: 'Log activity' }} />
       <Stack.Screen name="health" options={{ title: 'Apple Health' }} />
       <Stack.Screen name="garmin" options={{ title: 'Garmin' }} />

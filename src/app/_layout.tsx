@@ -45,9 +45,10 @@ function Reminders() {
 }
 
 export default function RootLayout() {
-  // No tab bar while a puzzle is open: the whole screen is the game.
+  // No tab bar while a puzzle or workout is running: it gets the whole screen.
   const segments = useSegments() as string[];
-  const playing = segments[0] === 'games' && segments.length > 1 && segments[1] !== 'index';
+  const playing = (segments[0] === 'games' && segments.length > 1 && segments[1] !== 'index') ||
+    (segments[0] === 'exercise' && segments[1] === 'play');
   return (
     // All health data lives in this on-device SQLite database. No server involved.
     <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
@@ -63,7 +64,10 @@ export default function RootLayout() {
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Overview', tabBarIcon: icon('home', 'home-outline') }} />
-        <Tabs.Screen name="trends" options={{ title: 'Trends', tabBarIcon: icon('stats-chart', 'stats-chart-outline') }} />
+        <Tabs.Screen
+          name="exercise"
+          options={{ title: 'Exercise', headerShown: false, tabBarIcon: icon('barbell', 'barbell-outline') }}
+        />
         <Tabs.Screen name="goals" options={{ title: 'Goals', tabBarIcon: icon('flag', 'flag-outline') }} />
         <Tabs.Screen
           name="games"

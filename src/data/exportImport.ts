@@ -9,19 +9,20 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import type { Activity, AllData, CheckIn, GamePlay, Goal, GolfRound, Measurement, SleepNight } from './schema';
+import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GolfRound, Measurement, SleepNight, Workout } from './schema';
 import { SCHEMA_VERSION } from './schema';
 import {
-  findDuplicateActivity, readAll, upsertActivity, upsertCheckIn, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertPlay, upsertSleep,
+  findDuplicateActivity, readAll, upsertActivity, upsertCheckIn, upsertExercise, upsertGoal, upsertGolfRound, upsertImportedMeasurement, upsertPlay, upsertSleep, upsertWorkout,
 } from './repo';
 
 export const EXPORT_FORMAT = 'health_buddy_export';
 /**
  * 2: adds `sleep` and `origin`. 3: adds `golfRounds` and activity `startAt`.
  * 4: adds habit goals (`everyDays`, `lengthDays`, `startDate`) and `checkIns`. 5: adds `gamePlays` (brain games).
+ * 6: adds `workouts` and `customExercises`.
  * Older files still import.
  */
-export const EXPORT_FORMAT_VERSION = 5;
+export const EXPORT_FORMAT_VERSION = 6;
 
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
@@ -91,6 +92,8 @@ export function parseExport(text: string): ExportFile {
       golfRounds: f.data.golfRounds ?? [],
       checkIns: f.data.checkIns ?? [],
       gamePlays: f.data.gamePlays ?? [],
+      workouts: f.data.workouts ?? [],
+      customExercises: f.data.customExercises ?? [],
     },
   };
 }
@@ -138,6 +141,8 @@ export async function importExport(db: SQLiteDatabase, file: ExportFile): Promis
     await merge<GolfRound>('golf_rounds', file.data.golfRounds, upsertGolfRound);
     await merge<CheckIn>('check_ins', file.data.checkIns, upsertCheckIn);
     await merge<GamePlay>('game_plays', file.data.gamePlays, upsertPlay);
+    await merge<Workout>('workouts', file.data.workouts, upsertWorkout);
+    await merge<CustomExercise>('custom_exercises', file.data.customExercises, upsertExercise);
   });
   return result;
 }
