@@ -35,6 +35,7 @@ export async function composeWorkout(db: SQLiteDatabase, prompt: string, mode: W
   let r: Reply;
   try {
     const res = await post('compose-workout.php', { prompt, mode }, stop.signal);
+    if (res.status === 429) throw new Error('That was the last one for today. Try again tomorrow.');
     if (!res.ok) throw new Error('The workout maker did not answer properly. Try again in a little while.');
     r = await res.json();
   } catch (e) {

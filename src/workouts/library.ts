@@ -1,6 +1,6 @@
 /**
  * Built-in exercises and ready-made workouts, moved over from Fitness Buddy, plus three with sets and reps.
- * Slugs match the pictures on labanos.dk (see pictures.ts): don't rename them.
+ * Slugs match the pictures on our server (see pictures.ts): don't rename them.
  */
 import type { Exercise, Workout, WorkoutItem } from './model';
 

@@ -17,13 +17,13 @@ export function getPicture(slug: string): Promise<string | null> {
     try {
       const dir = folder();
       if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-      const file = new File(dir, `${slug}.png`);
+      const file = new File(dir, `${slug}.jpg`);
       if (file.exists) return file.uri;
       // Under another name until it's complete, so a broken download is never shown.
       const part = new File(dir, `${slug}.part`);
       await File.downloadFileAsync(`${SERVER}/image.php?exercise_id=${encodeURIComponent(slug)}`, part, { idempotent: true });
       await part.move(file);
-      return new File(dir, `${slug}.png`).uri;
+      return new File(dir, `${slug}.jpg`).uri;
     } catch {
       return null;
     } finally {
