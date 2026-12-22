@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import type { ColorValue } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { DATABASE_NAME, migrate } from '../data/db';
+import { AppLock } from '../components/AppLock';
 import { colors } from '../ui/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -54,6 +55,7 @@ export default function RootLayout() {
     <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
       <StatusBar style="dark" />
       <Reminders />
+      <AppLock>
       <Tabs
         screenOptions={{
           tabBarActiveTintColor: colors.accent,
@@ -82,6 +84,7 @@ export default function RootLayout() {
           }}
         />
       </Tabs>
+      </AppLock>
     </SQLiteProvider>
   );
 }

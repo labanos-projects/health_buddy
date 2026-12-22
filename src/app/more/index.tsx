@@ -7,6 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { counts } from '../../data/repo';
 import { appleHealthAvailable, getLastSync } from '../../health/appleHealth';
 import { getBackupSettings } from '../../backup/icloud';
+import { getLockSettings, LOCK_AFTER } from '../../lock/lock';
 import { formatTime, getReminderSettings } from '../../notifications/reminders';
 import { colors, s } from '../../ui/theme';
 
@@ -44,6 +45,7 @@ export default function MoreScreen() {
   const [c, setC] = useState({ activities: 0, measurements: 0, goals: 0, sleep: 0, golf: 0 });
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [reminders, setReminders] = useState<string>('');
+  const [lock, setLock] = useState('');
   const [backup, setBackup] = useState<{ enabled: boolean; last: string | null }>({ enabled: false, last: null });
 
   useFocusEffect(useCallback(() => {
@@ -51,6 +53,8 @@ export default function MoreScreen() {
       setC(await counts(db));
       setLastSync(await getLastSync(db));
       setBackup(await getBackupSettings(db));
+      const l = await getLockSettings(db);
+      setLock(l.enabled ? `On · locks ${(LOCK_AFTER.find((x) => x.seconds === l.after) ?? LOCK_AFTER[1]).label.toLowerCase()}` : 'Off');
       const r = await getReminderSettings(db);
       setReminders(r.enabled ? `Habit check-ins at ${formatTime(r.time)}` : 'Off');
     })();
@@ -64,6 +68,8 @@ export default function MoreScreen() {
         <Row icon="add-circle-outline" title="Log activity" sub="Add a workout or your weight by hand" href="/more/log" />
         <Divider />
         <Row icon="notifications-outline" title="Reminders" sub={reminders} href="/more/reminders" />
+        <Divider />
+        <Row icon="lock-closed-outline" title="App lock" sub={lock} href="/more/lock" />
       </View>
 
       <Text style={[s.muted, { marginTop: 4 }]}>DATA SOURCES</Text>
