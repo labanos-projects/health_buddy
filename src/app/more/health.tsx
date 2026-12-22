@@ -20,7 +20,7 @@ export default function AppleHealthScreen() {
       const r = await syncAppleHealth(db);
       Alert.alert(
         'Apple Health synced',
-        `Since ${r.since}: ${r.workouts} workouts, ${r.sleepNights} nights of sleep, ${r.measurements} measurements.`,
+        `Since ${r.since}: ${r.workouts} workouts, ${r.sleepNights} nights of sleep, ${r.stepDays} days of steps, ${r.measurements} measurements.`,
       );
       load();
     } catch (e) {
@@ -38,8 +38,8 @@ export default function AppleHealthScreen() {
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={s.card}>
         <Text style={s.text}>
-          Health Buddy reads workouts (with average heart rate), sleep, weight, resting heart rate and VO2max from Apple
-          Health, including what Garmin Connect or an Apple Watch writes there. It only reads, and the data stays on this
+          Health Buddy reads workouts (with average heart rate), sleep, steps, weight, resting heart rate and VO2max from
+          Apple Health, including what Garmin Connect or an Apple Watch writes there. It only reads, and the data stays on this
           phone.
         </Text>
         <Text style={s.muted}>
