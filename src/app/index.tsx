@@ -124,11 +124,11 @@ export default function OverviewScreen() {
             Bring in your data to get started. It stays on this phone.
           </Text>
           {appleHealthAvailable() && (
-            <Pressable style={s.button} onPress={() => router.push('/more/health')}>
+            <Pressable style={s.button} onPress={() => router.push('/more/health', { withAnchor: true })}>
               <Text style={s.buttonText}>Connect Apple Health</Text>
             </Pressable>
           )}
-          <Pressable style={s.buttonOutline} onPress={() => router.push('/more/garmin')}>
+          <Pressable style={s.buttonOutline} onPress={() => router.push('/more/garmin', { withAnchor: true })}>
             <Text style={s.buttonOutlineText}>Import Garmin history</Text>
           </Pressable>
         </View>
@@ -160,11 +160,11 @@ export default function OverviewScreen() {
         <Tile icon="moon-outline" label={night ? `Sleep · ${dayLabel(night.date)}` : 'Sleep'}
           value={night ? hm(night.asleepMin) : '–'}
           sub={night?.deepMin != null ? `deep ${hm(night.deepMin)} · REM ${hm(night.remMin)}` : undefined}
-          onPress={() => router.push('/trends')} />
+          onPress={() => router.push('/more/trends', { withAnchor: true })} />
         <Tile icon="footsteps-outline" label={steps[0] ? `Steps · ${dayLabel(steps[0].date)}` : 'Steps'}
           value={steps[0] ? thousands(steps[0].value) : '–'}
           sub={stepsAvg != null ? `7-day avg ${thousands(stepsAvg)}` : undefined}
-          onPress={() => router.push('/trends')} />
+          onPress={() => router.push('/more/trends', { withAnchor: true })} />
         <Tile icon="pulse-outline" label="Pulse up this week"
           value={pulseWeek != null ? `${Math.round(pulseWeek)} min` : '–'}
           sub={pulseWeek == null ? 'Set a Pulse up goal' : undefined}
@@ -199,7 +199,7 @@ export default function OverviewScreen() {
       <View style={s.card}>
         <View style={[s.row, { justifyContent: 'space-between' }]}>
           <Text style={s.h2}>Recent activity</Text>
-          <Pressable onPress={() => router.push('/more/log')}><Text style={[s.muted, { color: colors.accent }]}>+ Log</Text></Pressable>
+          <Pressable onPress={() => router.push('/more/log', { withAnchor: true })}><Text style={[s.muted, { color: colors.accent }]}>+ Log</Text></Pressable>
         </View>
         {recent.map((a) => (
           <Text key={a.id} style={s.text}>
@@ -219,7 +219,7 @@ export default function OverviewScreen() {
       </View>
 
       {appleHealthAvailable() && (
-        <Pressable onPress={() => router.push('/more/health')}>
+        <Pressable onPress={() => router.push('/more/health', { withAnchor: true })}>
           <Text style={s.muted}>
             {lastSync ? `Apple Health synced ${new Date(lastSync).toLocaleString()}` : 'Apple Health not connected'} ›
           </Text>

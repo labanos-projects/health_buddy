@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
-import type { Activity, AllData, CheckIn, GamePlay, Goal, GoalKind, GoalStatus, GolfRound, Measurement, SleepNight, Source } from './schema';
+import type { Activity, AllData, CheckIn, CustomExercise, GamePlay, Goal, GoalKind, GoalStatus, GolfRound, Measurement, SleepNight, Source, Workout, WorkoutMode } from './schema';
 
 const now = () => new Date().toISOString();
 
@@ -47,14 +47,14 @@ const toGoal = (r: GoalRow): Goal => ({
 // ---------- activities ----------
 
 export type NewActivity = Pick<Activity, 'date' | 'type'> &
-  Partial<Pick<Activity, 'durationMin' | 'distanceKm' | 'note' | 'source'>>;
+  Partial<Pick<Activity, 'durationMin' | 'distanceKm' | 'note' | 'source' | 'startAt'>>;
 
 export async function addActivity(db: SQLiteDatabase, a: NewActivity): Promise<Activity> {
   const ts = now();
   const row: Activity = {
     id: randomUUID(), createdAt: ts, updatedAt: ts, source: a.source ?? 'manual',
     date: a.date, type: a.type.trim(), durationMin: a.durationMin ?? null,
-    distanceKm: a.distanceKm ?? null, note: a.note?.trim() || null,
+    distanceKm: a.distanceKm ?? null, note: a.note?.trim() || null, startAt: a.startAt ?? null,
   };
   await upsertActivity(db, row);
   return row;
@@ -287,6 +287,57 @@ export async function deletePlay(db: SQLiteDatabase, id: string) {
   await db.runAsync('DELETE FROM game_plays WHERE id = ?', id);
 }
 
+// ---------- workouts ----------
+
+type WorkoutRow = {
+  id: string; created_at: string; updated_at: string; source: Source; name: string; description: string | null;
+  category: string; mode: WorkoutMode; work_sec: number; rest_sec: number; items: string;
+};
+type ExerciseRow = {
+  id: string; created_at: string; updated_at: string; source: Source; slug: string; name: string; description: string;
+  category: string; muscles: string;
+};
+
+const toWorkout = (r: WorkoutRow): Workout => ({
+  id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source, name: r.name, description: r.description,
+  category: r.category, mode: r.mode, workSec: r.work_sec, restSec: r.rest_sec, items: JSON.parse(r.items),
+});
+const toExercise = (r: ExerciseRow): CustomExercise => ({
+  id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, source: r.source, slug: r.slug, name: r.name,
+  description: r.description, category: r.category, muscles: JSON.parse(r.muscles),
+});
+
+export async function upsertWorkout(db: SQLiteDatabase, w: Workout) {
+  await db.runAsync(
+    `INSERT OR REPLACE INTO workouts
+     (id, created_at, updated_at, source, name, description, category, mode, work_sec, rest_sec, items)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    w.id, w.createdAt, w.updatedAt, w.source, w.name, w.description, w.category, w.mode, w.workSec, w.restSec,
+    JSON.stringify(w.items),
+  );
+}
+
+export async function listWorkouts(db: SQLiteDatabase): Promise<Workout[]> {
+  return (await db.getAllAsync<WorkoutRow>('SELECT * FROM workouts ORDER BY updated_at DESC')).map(toWorkout);
+}
+
+export async function deleteWorkout(db: SQLiteDatabase, id: string) {
+  await db.runAsync('DELETE FROM workouts WHERE id = ?', id);
+}
+
+/** One exercise per slug: a newer one with the same slug replaces the old. */
+export async function upsertExercise(db: SQLiteDatabase, e: CustomExercise) {
+  await db.runAsync(
+    `INSERT OR REPLACE INTO custom_exercises (id, created_at, updated_at, source, slug, name, description, category, muscles)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    e.id, e.createdAt, e.updatedAt, e.source, e.slug, e.name, e.description, e.category, JSON.stringify(e.muscles),
+  );
+}
+
+export async function listCustomExercises(db: SQLiteDatabase): Promise<CustomExercise[]> {
+  return (await db.getAllAsync<ExerciseRow>('SELECT * FROM custom_exercises ORDER BY name')).map(toExercise);
+}
+
 // ---------- sleep ----------
 
 type SleepRow = {
@@ -361,7 +412,7 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string | n
 // ---------- everything ----------
 
 export async function readAll(db: SQLiteDatabase): Promise<AllData> {
-  const [activities, measurements, goals, sleep, golf, checkIns, plays] = await Promise.all([
+  const [activities, measurements, goals, sleep, golf, checkIns, plays, workouts, exercises] = await Promise.all([
     db.getAllAsync<ActivityRow>('SELECT * FROM activities ORDER BY date'),
     db.getAllAsync<MeasurementRow>('SELECT * FROM measurements ORDER BY date'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY created_at'),
@@ -369,6 +420,8 @@ export async function readAll(db: SQLiteDatabase): Promise<AllData> {
     db.getAllAsync<GolfRow>('SELECT * FROM golf_rounds ORDER BY date'),
     db.getAllAsync<CheckInRow>('SELECT * FROM check_ins ORDER BY date'),
     db.getAllAsync<PlayRow>('SELECT * FROM game_plays ORDER BY created_at'),
+    db.getAllAsync<WorkoutRow>('SELECT * FROM workouts ORDER BY created_at'),
+    db.getAllAsync<ExerciseRow>('SELECT * FROM custom_exercises ORDER BY created_at'),
   ]);
   return {
     activities: activities.map(toActivity),
@@ -378,6 +431,8 @@ export async function readAll(db: SQLiteDatabase): Promise<AllData> {
     golfRounds: golf.map(toGolf),
     checkIns: checkIns.map(toCheckIn),
     gamePlays: plays.map(toPlay),
+    workouts: workouts.map(toWorkout),
+    customExercises: exercises.map(toExercise),
   };
 }
 
@@ -385,7 +440,8 @@ export async function deleteEverything(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
       'DELETE FROM activities; DELETE FROM measurements; DELETE FROM goals; DELETE FROM sleep_nights; ' +
-        'DELETE FROM golf_rounds; DELETE FROM check_ins; DELETE FROM game_plays; DELETE FROM meta;',
+        'DELETE FROM golf_rounds; DELETE FROM check_ins; DELETE FROM game_plays; DELETE FROM workouts; ' +
+        'DELETE FROM custom_exercises; DELETE FROM meta;',
     );
   });
 }

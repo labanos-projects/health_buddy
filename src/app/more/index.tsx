@@ -58,6 +58,8 @@ export default function MoreScreen() {
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       <View style={[s.card, { gap: 0, paddingVertical: 4 }]}>
+        <Row icon="stats-chart-outline" title="Trends" sub="Sleep and steps over months and years" href="/more/trends" />
+        <Divider />
         <Row icon="add-circle-outline" title="Log activity" sub="Add a workout or your weight by hand" href="/more/log" />
         <Divider />
         <Row icon="notifications-outline" title="Reminders" sub={reminders} href="/more/reminders" />

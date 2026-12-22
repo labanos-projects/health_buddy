@@ -2,11 +2,11 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { BarChart, type Bar } from '../ui/BarChart';
+import { BarChart, type Bar } from '../../ui/BarChart';
 import {
   formatValue, labelFor, series, summary, unit, type Metric, type Point, type Range, type Summary,
-} from '../trends/series';
-import { colors, s } from '../ui/theme';
+} from '../../trends/series';
+import { colors, s } from '../../ui/theme';
 
 const METRICS: { key: Metric; label: string }[] = [
   { key: 'sleep', label: 'Sleep' },
