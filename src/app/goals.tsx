@@ -9,7 +9,8 @@ import type { Goal, GoalKind, GoalMetric } from '../data/schema';
 import {
   addDays, describeHabit, habitEndDate, habitProgress, isoDate, lengthLabel, roundLength, unitLabel, type HabitProgress,
 } from '../goals/habit';
-import { addSudokuGoal } from '../games/plays';
+import { GAMES, gameInfo } from '../games/games';
+import { addGameGoal } from '../games/plays';
 import { HabitCheckIn } from '../components/HabitCheckIn';
 import { ensurePermission, onCheckInsChanged, rescheduleReminders } from '../notifications/reminders';
 import {
@@ -275,6 +276,7 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
   const [why, setWhy] = useState('');
   const [birthYear, setBirth] = useState<number | null>(null);
   const [birthInput, setBirthInput] = useState('');
+  const [game, setGame] = useState(GAMES[0].key);
   const [everyDays, setEveryDays] = useState(1);
   const [lengthInput, setLengthInput] = useState('30');
   const [startTomorrow, setStartTomorrow] = useState(false);
@@ -306,7 +308,7 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
   async function save() {
     if (kind === 'game') {
       if (!(Number(lengthInput) > 0)) return;
-      await addSudokuGoal(db, { everyDays, lengthDays: habitLength, startTomorrow, why });
+      await addGameGoal(db, game, { everyDays, lengthDays: habitLength, startTomorrow, why });
       await ensurePermission();
     } else if (kind === 'habit') {
       if (!title.trim() || !(Number(lengthInput) > 0)) return;
@@ -394,7 +396,17 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
       {(kind === 'habit' || kind === 'game') && (
         <>
           {kind === 'game' ? (
-            <Text style={s.text}>Play Sudoku. Solving a puzzle checks the day off by itself.</Text>
+            <>
+              <View style={[s.row, { flexWrap: 'wrap' }]}>
+                {GAMES.map((g) => (
+                  <Pressable key={g.key} onPress={() => { setGame(g.key); setLengthInput(String(g.goalDays)); }}
+                    style={[s.chip, game === g.key && s.chipActive]}>
+                    <Text style={[s.text, game === g.key && { color: '#fff' }]}>{g.title}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={s.text}>{gameInfo(game)?.about}</Text>
+            </>
           ) : (
             <>
               <Text style={s.text}>Something you answer yes or no to: you check in each day.</Text>
@@ -433,7 +445,7 @@ function NewGoal({ onAdded }: { onAdded: () => void }) {
           </View>
           {Number(lengthInput) > 0 && (
             <Text style={s.muted}>
-              {kind === 'game' ? 'Play Sudoku' : title.trim() || 'Your habit'}, {describeHabit(everyDays, habitLength)}: {habitStart} – {habitEndDate(habitStart, habitLength)}.
+              {kind === 'game' ? gameInfo(game)?.goalTitle : title.trim() || 'Your habit'}, {describeHabit(everyDays, habitLength)}: {habitStart} – {habitEndDate(habitStart, habitLength)}.
               {' '}You can extend it when it's done.
             </Text>
           )}

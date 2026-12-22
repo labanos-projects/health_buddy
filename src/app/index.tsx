@@ -12,7 +12,7 @@ import { autoBackup } from '../backup/icloud';
 import { describeGoal, formatGoalValue, mondayOf, weekly } from '../goals/progress';
 import { Meter } from '../components/Meter';
 import { HabitCheckIn } from '../components/HabitCheckIn';
-import { isGameGoal } from '../games/plays';
+import { gameOf } from '../games/games';
 import { onCheckInsChanged } from '../notifications/reminders';
 import { habitProgress, isoDate, type HabitProgress } from '../goals/habit';
 import { dayLabel, hm, originLabel, thousands } from '../ui/format';
@@ -79,7 +79,7 @@ export default function OverviewScreen() {
       const progress = habitProgress(g, await listCheckIns(db, g.id));
       // Show until finished, plus the day after the end so the last day can still be answered.
       // Brain games answer themselves, so they end on the last day.
-      if (isGameGoal(g) && today > progress.endDate) continue;
+      if (gameOf(g) && today > progress.endDate) continue;
       if (today >= progress.startDate && !(progress.finished && today > progress.endDate && progress.answers.has(progress.endDate))) {
         running.push({ goal: g, progress });
       }
